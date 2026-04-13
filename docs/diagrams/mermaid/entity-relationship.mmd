@@ -1,0 +1,51 @@
+erDiagram
+    companies {
+        int company_id PK
+        string company_name
+        bool company_enabled
+        string company_home_photo
+        string company_brand_colour
+        string company_brand_logo
+        string company_brand_favicon
+        timestamp created_at
+        timestamp updated_at
+    }
+
+    user_roles {
+        int user_role_id PK
+        string user_role_name
+        int user_role_level
+        string role_scope
+        timestamp created_at
+        timestamp updated_at
+    }
+
+    users {
+        uuid user_id PK
+        int user_role_id FK
+        string user_first_name
+        string user_last_name
+        string user_email
+        string user_phone
+        int user_company_id FK
+        timestamp created_at
+        timestamp updated_at
+    }
+
+    permissions {
+        int permission_id PK
+        string resource_name
+        string operation
+        string permission_key
+    }
+
+    role_permissions {
+        int role_permission_id PK
+        int role_id FK
+        int permission_id FK
+    }
+
+    companies ||--o{ users : "employs"
+    user_roles ||--o{ users : "assigned to"
+    user_roles ||--o{ role_permissions : "has"
+    permissions ||--o{ role_permissions : "granted by"

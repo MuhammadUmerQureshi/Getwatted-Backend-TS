@@ -1,0 +1,17 @@
+{
+  "server": {
+    "port": 3000,
+    "nodeEnv": "development"
+  },
+  "database": {
+    "url": "postgresql://user:password@localhost:5432/csms_db"
+  },
+  "keycloak": {
+    "url": "http://localhost:8080",
+    "realm": "csms",
+    "adminUsername": "admin",
+    "adminPassword": "your-keycloak-admin-password",
+    "clientId": "csms-api",
+    "clientSecret": "your-client-secret-here"
+  }
+}

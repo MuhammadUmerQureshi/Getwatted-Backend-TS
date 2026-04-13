@@ -1,0 +1,16 @@
+graph TB
+    Client["Client (HTTP)"]
+    KC["Keycloak\n(realm: csms)"]
+    API["Fastify API\n(TypeScript)"]
+    DB["PostgreSQL"]
+
+    Client -->|"POST /api/auth/login\n{email, password}"| API
+    API -->|"password grant\nclient_credentials"| KC
+    KC -->|"JWT {user_role, company_id}"| API
+    API -->|"access_token"| Client
+
+    Client -->|"Bearer JWT\nGET /api/companies"| API
+    API -->|"JWKS verify"| KC
+    API -->|"SELECT role_permissions"| DB
+    DB -->|"rows"| API
+    API -->|"200 JSON"| Client

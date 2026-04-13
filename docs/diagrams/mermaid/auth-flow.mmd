@@ -1,0 +1,23 @@
+sequenceDiagram
+    participant C as Client
+    participant F as Fastify
+    participant KC as Keycloak
+    participant DB as PostgreSQL
+
+    C->>F: POST /api/auth/login {email, password}
+    F->>KC: POST /realms/csms/protocol/openid-connect/token
+    KC-->>F: {access_token, refresh_token, expires_in}
+    F-->>C: {access_token, refresh_token, expires_in}
+
+    Note over C,DB: Subsequent authenticated request
+
+    C->>F: GET /api/companies (Authorization: Bearer JWT)
+    F->>F: verifyToken — jwtVerify via JWKS
+    F->>KC: GET /realms/csms/protocol/openid-connect/certs (JWKS)
+    KC-->>F: public keys
+    F->>F: validate issuer, expiry, user_role claim
+    F->>DB: SELECT 1 FROM role_permissions WHERE role=? AND permission=?
+    DB-->>F: row exists → permission granted
+    F->>DB: SELECT * FROM companies
+    DB-->>F: company rows
+    F-->>C: 200 [{company_id, company_name, ...}]

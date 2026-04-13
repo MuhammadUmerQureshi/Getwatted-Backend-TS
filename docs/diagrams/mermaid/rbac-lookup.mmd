@@ -1,0 +1,21 @@
+flowchart TD
+    A[Request arrives] --> B{Authorization header?}
+    B -->|No| C[401 Unauthorized]
+    B -->|Yes| D[jwtVerify via JWKS]
+    D -->|Invalid/expired| E[401 Invalid token]
+    D -->|Valid| F{user_role in KNOWN_ROLES?}
+    F -->|No| G[401 Unknown role]
+    F -->|Yes| H{Tenant role missing company_id?}
+    H -->|Yes| I[401 Missing company_id]
+    H -->|No| J[Set request.user]
+    J --> K{superAdminOnly route?}
+    K -->|Yes, not super_admin| L[403 Forbidden]
+    K -->|No| M{requirePermission route?}
+    M -->|Yes| N[Query role_permissions table]
+    N -->|No row| O[403 Lacks permission]
+    N -->|Row found| P[Call service method]
+    K -->|Yes, is super_admin| P
+    M -->|No| P
+    P --> Q{Tenant isolation check}
+    Q -->|company_id mismatch| R[403 Access denied]
+    Q -->|Passes| S[200/201/204 Response]
