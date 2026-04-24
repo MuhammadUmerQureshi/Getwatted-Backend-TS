@@ -13,3 +13,4 @@ pycache/
 *.pyo
 *.egg-info/
 *.swp
+docs/

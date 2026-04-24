@@ -1,11 +1,19 @@
 import fp from 'fastify-plugin';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyError } from 'fastify';
 import { HttpError } from '../errors/http-errors.js';
 
 async function errorHandlerPlugin(fastify: FastifyInstance) {
-    fastify.setErrorHandler((error, request, reply) => {
+    fastify.setErrorHandler((error: FastifyError, request, reply) => {
         if (error instanceof HttpError) {
             return reply.status(error.statusCode).send({
+                message: error.message,
+                request_id: null,
+                data: {}
+            });
+        }
+
+        if (error.validation) {
+            return reply.status(error.statusCode ?? 400).send({
                 message: error.message,
                 request_id: null,
                 data: {}

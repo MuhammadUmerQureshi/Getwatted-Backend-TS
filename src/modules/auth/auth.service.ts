@@ -1,13 +1,65 @@
+/**
+ * Service layer for the authentication module.
+ *
+ * @remarks
+ * Encapsulates the integration with the upstream Keycloak realm. All
+ * outbound calls to the identity provider should flow through this
+ * module so that retry, logging, and error-mapping policies live in one
+ * place.
+ *
+ * @packageDocumentation
+ */
+
 import { config } from '../../config/index.js';
+import { links } from '../../config/conf.js';
 import type { LoginBody, TokenResponse } from './auth.types.js';
 import { UnauthorizedError, InternalServerError } from '../../errors/http-errors.js';
 import { createLogger } from '../../logger/index.js';
 
+/**
+ * Module-scoped logger. Tagging entries with `auth.service` makes it
+ * easy to grep Keycloak-related errors out of the aggregated log stream.
+ */
 const log = createLogger('auth.service');
 
+/**
+ * Exchange user credentials for an OAuth2 token set.
+ *
+ * @param body - Validated login payload containing `email` and `password`.
+ * @returns The full {@link TokenResponse} returned by Keycloak.
+ *
+ * @remarks
+ * Performs the OAuth2 **Resource Owner Password Credentials** grant against
+ * the realm configured in {@link config.keycloak}. The request is sent as
+ * `application/x-www-form-urlencoded`, as required by the OAuth2 token
+ * endpoint.
+ *
+ * Error mapping:
+ *
+ * - Network failure / fetch rejection → {@link InternalServerError}
+ *   (`"Auth service unavailable"`). The underlying error is logged, never
+ *   surfaced to the client.
+ * - HTTP `401` from Keycloak → {@link UnauthorizedError}
+ *   (`"Invalid credentials"`).
+ * - Any other non-2xx → {@link InternalServerError}
+ *   (`"Auth service unavailable"`), with the upstream status logged.
+ *
+ * The returned object is re-constructed explicitly rather than passed
+ * through, so any additional fields Keycloak may emit are dropped before
+ * reaching the client.
+ *
+ * @throws {@link UnauthorizedError} When Keycloak returns `401`.
+ * @throws {@link InternalServerError} When Keycloak is unreachable or returns an unexpected status.
+ *
+ * @example
+ * ```ts
+ * const tokens = await login({ email: 'ada@example.com', password: 'hunter2' });
+ * reply.send({ data: tokens });
+ * ```
+ */
 export async function login(body: LoginBody): Promise<TokenResponse> {
-    const { url, realm, clientId, clientSecret } = config.keycloak;
-    const tokenUrl = `${url}/realms/${realm}/protocol/openid-connect/token`;
+    const { clientId, clientSecret } = config.keycloak;
+    const tokenUrl = links.keycloakToken;
 
     const params = new URLSearchParams({
         grant_type: 'password',
