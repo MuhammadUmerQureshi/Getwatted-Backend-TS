@@ -12,8 +12,8 @@ async function errorHandlerPlugin(fastify: FastifyInstance) {
             });
         }
 
-        if (error.validation) {
-            return reply.status(error.statusCode ?? 400).send({
+        if (error.statusCode && error.statusCode >= 400 && error.statusCode < 500) {
+            return reply.status(error.statusCode).send({
                 message: error.message,
                 request_id: null,
                 data: {}

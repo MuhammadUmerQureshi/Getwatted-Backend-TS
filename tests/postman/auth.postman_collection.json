@@ -1,0 +1,449 @@
+{
+    "info": {
+        "name": "Getwatted — Auth (super_admin)",
+        "description": "Tests for POST /auth/login. Run with the 'Getwatted Local' environment selected. The Setup folder populates token_super_admin for use by other collections.",
+        "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+    },
+    "item": [
+        {
+            "name": "1. Setup — Happy path",
+            "item": [
+                {
+                    "name": "Login — Super Admin",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"email\": \"{{email_super_admin}}\",\n    \"password\": \"{{password_super_admin}}\"\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/auth/login",
+                            "host": ["{{base_url}}"],
+                            "path": ["auth", "login"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                                    "",
+                                    "const body = pm.response.json();",
+                                    "",
+                                    "pm.test('envelope is correct', () => {",
+                                    "    pm.expect(body).to.have.property('message', 'OK');",
+                                    "    pm.expect(body).to.have.property('request_id').that.is.a('string');",
+                                    "    pm.expect(body).to.have.property('data').that.is.an('object');",
+                                    "});",
+                                    "",
+                                    "pm.test('request_id is a UUID v4', () => {",
+                                    "    pm.expect(body.request_id).to.match(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);",
+                                    "});",
+                                    "",
+                                    "pm.test('token payload has all 5 fields with correct types', () => {",
+                                    "    const d = body.data;",
+                                    "    pm.expect(d.access_token).to.be.a('string').and.not.empty;",
+                                    "    pm.expect(d.refresh_token).to.be.a('string').and.not.empty;",
+                                    "    pm.expect(d.token_type).to.be.a('string').and.not.empty;",
+                                    "    pm.expect(d.expires_in).to.be.a('number').and.above(0);",
+                                    "    pm.expect(d.refresh_expires_in).to.be.a('number').and.above(0);",
+                                    "});",
+                                    "",
+                                    "pm.test('no extra fields leak from Keycloak (exactly 5 keys)', () => {",
+                                    "    pm.expect(Object.keys(body.data).sort()).to.eql([",
+                                    "        'access_token',",
+                                    "        'expires_in',",
+                                    "        'refresh_expires_in',",
+                                    "        'refresh_token',",
+                                    "        'token_type'",
+                                    "    ]);",
+                                    "});",
+                                    "",
+                                    "pm.test('access_token is a JWT-shaped string', () => {",
+                                    "    pm.expect(body.data.access_token).to.match(/^eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$/);",
+                                    "});",
+                                    "",
+                                    "// Save the token for downstream collections to consume",
+                                    "pm.environment.set('token_super_admin', body.data.access_token);"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "2. Bad input (400)",
+            "item": [
+                {
+                    "name": "Missing email",
+                    "request": {
+                        "method": "POST",
+                        "header": [{ "key": "Content-Type", "value": "application/json" }],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"password\": \"anything\"\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/auth/login",
+                            "host": ["{{base_url}}"],
+                            "path": ["auth", "login"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 400', () => pm.response.to.have.status(400));",
+                                    "pm.test('error mentions email', () => {",
+                                    "    pm.expect(pm.response.text().toLowerCase()).to.include('email');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Missing password",
+                    "request": {
+                        "method": "POST",
+                        "header": [{ "key": "Content-Type", "value": "application/json" }],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"email\": \"{{email_super_admin}}\"\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/auth/login",
+                            "host": ["{{base_url}}"],
+                            "path": ["auth", "login"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 400', () => pm.response.to.have.status(400));",
+                                    "pm.test('error mentions password', () => {",
+                                    "    pm.expect(pm.response.text().toLowerCase()).to.include('password');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Empty body",
+                    "request": {
+                        "method": "POST",
+                        "header": [{ "key": "Content-Type", "value": "application/json" }],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/auth/login",
+                            "host": ["{{base_url}}"],
+                            "path": ["auth", "login"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 400', () => pm.response.to.have.status(400));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Invalid email format",
+                    "request": {
+                        "method": "POST",
+                        "header": [{ "key": "Content-Type", "value": "application/json" }],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"email\": \"not-an-email\",\n    \"password\": \"anything\"\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/auth/login",
+                            "host": ["{{base_url}}"],
+                            "path": ["auth", "login"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 400', () => pm.response.to.have.status(400));",
+                                    "pm.test('error mentions format/email', () => {",
+                                    "    const t = pm.response.text().toLowerCase();",
+                                    "    pm.expect(t).to.satisfy(s => s.includes('email') || s.includes('format'));",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Empty password",
+                    "request": {
+                        "method": "POST",
+                        "header": [{ "key": "Content-Type", "value": "application/json" }],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"email\": \"{{email_super_admin}}\",\n    \"password\": \"\"\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/auth/login",
+                            "host": ["{{base_url}}"],
+                            "path": ["auth", "login"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 400', () => pm.response.to.have.status(400));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Wrong type — email as number",
+                    "request": {
+                        "method": "POST",
+                        "header": [{ "key": "Content-Type", "value": "application/json" }],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"email\": 12345,\n    \"password\": \"anything\"\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/auth/login",
+                            "host": ["{{base_url}}"],
+                            "path": ["auth", "login"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 400', () => pm.response.to.have.status(400));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Malformed JSON",
+                    "request": {
+                        "method": "POST",
+                        "header": [{ "key": "Content-Type", "value": "application/json" }],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"email\": \"a@b.c\",\n    \"password\":",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/auth/login",
+                            "host": ["{{base_url}}"],
+                            "path": ["auth", "login"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 400 (parser rejection)', () => pm.response.to.have.status(400));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Wrong Content-Type (text/plain)",
+                    "request": {
+                        "method": "POST",
+                        "header": [{ "key": "Content-Type", "value": "text/plain" }],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "email=a@b.c&password=anything",
+                            "options": { "raw": { "language": "text" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/auth/login",
+                            "host": ["{{base_url}}"],
+                            "path": ["auth", "login"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 400 or 415 (unsupported media)', () => {",
+                                    "    pm.expect(pm.response.code).to.be.oneOf([400, 415]);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "3. Bad credentials (401)",
+            "item": [
+                {
+                    "name": "Wrong password",
+                    "request": {
+                        "method": "POST",
+                        "header": [{ "key": "Content-Type", "value": "application/json" }],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"email\": \"{{email_super_admin}}\",\n    \"password\": \"definitely-wrong-password-12345\"\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/auth/login",
+                            "host": ["{{base_url}}"],
+                            "path": ["auth", "login"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 401', () => pm.response.to.have.status(401));",
+                                    "",
+                                    "pm.test('error message is the generic Invalid credentials', () => {",
+                                    "    pm.expect(pm.response.text()).to.include('Invalid credentials');",
+                                    "});",
+                                    "",
+                                    "pm.test('submitted password is NOT echoed back', () => {",
+                                    "    pm.expect(pm.response.text()).to.not.include('definitely-wrong-password-12345');",
+                                    "});",
+                                    "",
+                                    "pm.test('no token fields leaked in error response', () => {",
+                                    "    const t = pm.response.text();",
+                                    "    pm.expect(t).to.not.include('access_token');",
+                                    "    pm.expect(t).to.not.include('refresh_token');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "4. Security & robustness",
+            "item": [
+                {
+                    "name": "SQL-ish injection in email field",
+                    "request": {
+                        "method": "POST",
+                        "header": [{ "key": "Content-Type", "value": "application/json" }],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"email\": \"a' OR '1'='1@b.c\",\n    \"password\": \"anything\"\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/auth/login",
+                            "host": ["{{base_url}}"],
+                            "path": ["auth", "login"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 400 (rejected at email format check)', () => {",
+                                    "    pm.response.to.have.status(400);",
+                                    "});",
+                                    "",
+                                    "pm.test('never returns 200 — must not authenticate', () => {",
+                                    "    pm.expect(pm.response.code).to.not.equal(200);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "10k-char password (no crash)",
+                    "request": {
+                        "method": "POST",
+                        "header": [{ "key": "Content-Type", "value": "application/json" }],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"email\": \"{{email_super_admin}}\",\n    \"password\": \"{{longPassword}}\"\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/auth/login",
+                            "host": ["{{base_url}}"],
+                            "path": ["auth", "login"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "prerequest",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "// Build a 10,000-character password at request time so the collection JSON stays small.",
+                                    "pm.variables.set('longPassword', 'x'.repeat(10000));"
+                                ]
+                            }
+                        },
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 401, not 500 (server did not crash)', () => {",
+                                    "    pm.response.to.have.status(401);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}
