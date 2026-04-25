@@ -1,0 +1,1153 @@
+{
+    "info": {
+        "name": "Getwatted — Users (super_admin)",
+        "description": "Tests for /users CRUD as super_admin. Self-contained: the Setup folder logs in, looks up real role IDs from /user-roles, and creates a scratch company so user-create tests have valid foreign keys. The final Cleanup folder removes the scratch company. Run with the 'Getwatted Local' environment selected. Note: every create test makes a real Keycloak user — they are deleted at the end of each lifecycle.",
+        "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+    },
+    "item": [
+        {
+            "name": "0. Setup",
+            "item": [
+                {
+                    "name": "0.1 Login — Super Admin (refresh token)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"email\": \"{{email_super_admin}}\",\n    \"password\": \"{{password_super_admin}}\"\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/auth/login",
+                            "host": ["{{base_url}}"],
+                            "path": ["auth", "login"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('login succeeded', () => pm.response.to.have.status(200));",
+                                    "pm.environment.set('token_super_admin', pm.response.json().data.access_token);"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "0.2 Lookup role IDs",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/user-roles/",
+                            "host": ["{{base_url}}"],
+                            "path": ["user-roles", ""]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('roles fetched', () => pm.response.to.have.status(200));",
+                                    "",
+                                    "const roles = pm.response.json().data;",
+                                    "const admin = roles.find(r => r.user_role_name === 'admin');",
+                                    "const superAdmin = roles.find(r => r.user_role_name === 'super_admin');",
+                                    "",
+                                    "pm.test('admin role exists in seed', () => pm.expect(admin, 'admin role required').to.exist);",
+                                    "pm.test('super_admin role exists in seed', () => pm.expect(superAdmin, 'super_admin role required').to.exist);",
+                                    "",
+                                    "pm.collectionVariables.set('test_admin_role_id', admin.user_role_id);",
+                                    "pm.collectionVariables.set('test_super_admin_role_id', superAdmin.user_role_id);"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "0.3 Create scratch company for user tests",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" },
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"request_body\": {\n        \"company_name\": \"{{test_user_company_name}}\"\n    }\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/companies/",
+                            "host": ["{{base_url}}"],
+                            "path": ["companies", ""]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "prerequest",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.collectionVariables.set('test_user_company_name', 'Users Test Co ' + Date.now());"
+                                ]
+                            }
+                        },
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('scratch company created', () => pm.response.to.have.status(201));",
+                                    "pm.test('new company is disabled by default', () => {",
+                                    "    pm.expect(pm.response.json().data.company_enabled).to.equal(false);",
+                                    "});",
+                                    "pm.collectionVariables.set('test_user_company_id', pm.response.json().data.company_id);"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "0.4 Enable scratch company (so non-super-admin code paths would also work)",
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" },
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"request_body\": {\n        \"company_enabled\": true\n    }\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/companies/{{test_user_company_id}}",
+                            "host": ["{{base_url}}"],
+                            "path": ["companies", "{{test_user_company_id}}"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                                    "pm.test('company is now enabled', () => {",
+                                    "    pm.expect(pm.response.json().data.company_enabled).to.equal(true);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "1. CRUD lifecycle (happy path)",
+            "item": [
+                {
+                    "name": "1.1 Create user (201)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" },
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"request_body\": {\n        \"user_role_id\": {{test_admin_role_id}},\n        \"user_email\": \"{{test_user_email}}\",\n        \"password\": \"TestPass1!\",\n        \"user_company_id\": {{test_user_company_id}},\n        \"user_first_name\": \"Postman\",\n        \"user_last_name\": \"Test\",\n        \"user_phone\": \"555-0001\"\n    }\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/users/",
+                            "host": ["{{base_url}}"],
+                            "path": ["users", ""]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "prerequest",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "// Fresh email per run to avoid Keycloak/Postgres uniqueness collisions on rerun.",
+                                    "pm.collectionVariables.set('test_user_email', 'postman-' + Date.now() + '@example.com');"
+                                ]
+                            }
+                        },
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 201', () => pm.response.to.have.status(201));",
+                                    "",
+                                    "const body = pm.response.json();",
+                                    "",
+                                    "pm.test('envelope is correct', () => {",
+                                    "    pm.expect(body.message).to.equal('Created');",
+                                    "    pm.expect(body.request_id).to.match(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);",
+                                    "});",
+                                    "",
+                                    "pm.test('user shape is correct', () => {",
+                                    "    const u = body.data;",
+                                    "    pm.expect(u.user_id).to.match(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);",
+                                    "    pm.expect(u.user_email).to.equal(pm.collectionVariables.get('test_user_email'));",
+                                    "    pm.expect(u.user_first_name).to.equal('Postman');",
+                                    "    pm.expect(u.user_last_name).to.equal('Test');",
+                                    "    pm.expect(u.user_role_name).to.equal('admin');",
+                                    "    pm.expect(u.user_company_id).to.equal(Number(pm.collectionVariables.get('test_user_company_id')));",
+                                    "});",
+                                    "",
+                                    "pm.test('password is NOT echoed back', () => {",
+                                    "    pm.expect(pm.response.text()).to.not.include('TestPass1!');",
+                                    "});",
+                                    "",
+                                    "pm.collectionVariables.set('test_user_id', body.data.user_id);"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "1.2 Get by ID (200)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/users/{{test_user_id}}",
+                            "host": ["{{base_url}}"],
+                            "path": ["users", "{{test_user_id}}"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                                    "",
+                                    "const body = pm.response.json();",
+                                    "pm.test('returned user matches the one we created', () => {",
+                                    "    pm.expect(body.data.user_id).to.equal(pm.collectionVariables.get('test_user_id'));",
+                                    "    pm.expect(body.data.user_email).to.equal(pm.collectionVariables.get('test_user_email'));",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "1.3 List users (200)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/users/",
+                            "host": ["{{base_url}}"],
+                            "path": ["users", ""]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                                    "",
+                                    "const body = pm.response.json();",
+                                    "pm.test('data is an array', () => pm.expect(body.data).to.be.an('array'));",
+                                    "",
+                                    "pm.test('our test user appears in the list', () => {",
+                                    "    const id = pm.collectionVariables.get('test_user_id');",
+                                    "    const found = body.data.find(u => u.user_id === id);",
+                                    "    pm.expect(found, 'created user should appear in list response').to.exist;",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "1.4 Update user — partial (200)",
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" },
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"request_body\": {\n        \"user_first_name\": \"Updated\",\n        \"user_phone\": \"555-9999\"\n    }\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/users/{{test_user_id}}",
+                            "host": ["{{base_url}}"],
+                            "path": ["users", "{{test_user_id}}"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                                    "",
+                                    "const body = pm.response.json();",
+                                    "",
+                                    "pm.test('updated fields are reflected', () => {",
+                                    "    pm.expect(body.data.user_first_name).to.equal('Updated');",
+                                    "    pm.expect(body.data.user_phone).to.equal('555-9999');",
+                                    "});",
+                                    "",
+                                    "pm.test('untouched fields are preserved', () => {",
+                                    "    pm.expect(body.data.user_last_name).to.equal('Test');",
+                                    "    pm.expect(body.data.user_email).to.equal(pm.collectionVariables.get('test_user_email'));",
+                                    "    pm.expect(body.data.user_role_name).to.equal('admin');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "1.5 Delete user (200)",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/users/{{test_user_id}}",
+                            "host": ["{{base_url}}"],
+                            "path": ["users", "{{test_user_id}}"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                                    "",
+                                    "const body = pm.response.json();",
+                                    "pm.test('envelope shows Deleted with empty data', () => {",
+                                    "    pm.expect(body.message).to.equal('Deleted');",
+                                    "    pm.expect(body.data).to.eql({});",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "1.6 Confirm deletion — Get returns 404",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/users/{{test_user_id}}",
+                            "host": ["{{base_url}}"],
+                            "path": ["users", "{{test_user_id}}"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 404 (user really gone from Postgres)', () => pm.response.to.have.status(404));"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "2. Bad input (400)",
+            "item": [
+                {
+                    "name": "2.1 Create — missing request_body envelope",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" },
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"user_email\": \"x@y.z\",\n    \"password\": \"TestPass1!\",\n    \"user_role_id\": 1,\n    \"user_company_id\": 1\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/users/",
+                            "host": ["{{base_url}}"],
+                            "path": ["users", ""]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 400', () => pm.response.to.have.status(400));",
+                                    "pm.test('error mentions request_body', () => {",
+                                    "    pm.expect(pm.response.text().toLowerCase()).to.include('request_body');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "2.2 Create — missing user_email",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" },
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"request_body\": {\n        \"user_role_id\": 1,\n        \"user_company_id\": 1,\n        \"password\": \"TestPass1!\"\n    }\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/users/",
+                            "host": ["{{base_url}}"],
+                            "path": ["users", ""]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 400', () => pm.response.to.have.status(400));",
+                                    "pm.test('error mentions user_email', () => {",
+                                    "    pm.expect(pm.response.text().toLowerCase()).to.include('user_email');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "2.3 Create — invalid email format",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" },
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"request_body\": {\n        \"user_role_id\": 1,\n        \"user_company_id\": 1,\n        \"user_email\": \"not-an-email\",\n        \"password\": \"TestPass1!\"\n    }\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/users/",
+                            "host": ["{{base_url}}"],
+                            "path": ["users", ""]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 400 (bad email format)', () => pm.response.to.have.status(400));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "2.4 Create — password too short",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" },
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"request_body\": {\n        \"user_role_id\": 1,\n        \"user_company_id\": 1,\n        \"user_email\": \"shortpw@example.com\",\n        \"password\": \"abc123\"\n    }\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/users/",
+                            "host": ["{{base_url}}"],
+                            "path": ["users", ""]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 400 (minLength: 8)', () => pm.response.to.have.status(400));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "2.5 Create — wrong type for user_role_id (object, non-coercible)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" },
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"request_body\": {\n        \"user_role_id\": { \"nested\": \"object\" },\n        \"user_company_id\": 1,\n        \"user_email\": \"typecheck@example.com\",\n        \"password\": \"TestPass1!\"\n    }\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/users/",
+                            "host": ["{{base_url}}"],
+                            "path": ["users", ""]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 400', () => pm.response.to.have.status(400));"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "3. Auth (401)",
+            "item": [
+                {
+                    "name": "3.1 List — no Authorization header",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{base_url}}/users/",
+                            "host": ["{{base_url}}"],
+                            "path": ["users", ""]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 401', () => pm.response.to.have.status(401));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "3.2 List — invalid bearer token",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer not.a.real.token" }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/users/",
+                            "host": ["{{base_url}}"],
+                            "path": ["users", ""]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 401', () => pm.response.to.have.status(401));"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "4. Authorization (403)",
+            "item": [
+                {
+                    "name": "4.1 Create — super_admin role is forbidden via this endpoint",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" },
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"request_body\": {\n        \"user_role_id\": {{test_super_admin_role_id}},\n        \"user_company_id\": {{test_user_company_id}},\n        \"user_email\": \"{{forbidden_email}}\",\n        \"password\": \"TestPass1!\"\n    }\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/users/",
+                            "host": ["{{base_url}}"],
+                            "path": ["users", ""]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "prerequest",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.collectionVariables.set('forbidden_email', 'forbidden-' + Date.now() + '@example.com');"
+                                ]
+                            }
+                        },
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 403', () => pm.response.to.have.status(403));",
+                                    "pm.test('message mentions super_admin', () => {",
+                                    "    pm.expect(pm.response.text().toLowerCase()).to.include('super_admin');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "5. Not found (404)",
+            "item": [
+                {
+                    "name": "5.1 Get non-existent user",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/users/00000000-0000-0000-0000-000000000000",
+                            "host": ["{{base_url}}"],
+                            "path": ["users", "00000000-0000-0000-0000-000000000000"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 404', () => pm.response.to.have.status(404));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "5.2 Update non-existent user",
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" },
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"request_body\": {\n        \"user_first_name\": \"Ghost\"\n    }\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/users/00000000-0000-0000-0000-000000000000",
+                            "host": ["{{base_url}}"],
+                            "path": ["users", "00000000-0000-0000-0000-000000000000"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 404', () => pm.response.to.have.status(404));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "5.3 Delete non-existent user",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/users/00000000-0000-0000-0000-000000000000",
+                            "host": ["{{base_url}}"],
+                            "path": ["users", "00000000-0000-0000-0000-000000000000"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 404', () => pm.response.to.have.status(404));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "5.4 Create with non-existent role",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" },
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"request_body\": {\n        \"user_role_id\": 99999,\n        \"user_company_id\": {{test_user_company_id}},\n        \"user_email\": \"{{badrole_email}}\",\n        \"password\": \"TestPass1!\"\n    }\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/users/",
+                            "host": ["{{base_url}}"],
+                            "path": ["users", ""]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "prerequest",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.collectionVariables.set('badrole_email', 'badrole-' + Date.now() + '@example.com');"
+                                ]
+                            }
+                        },
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 404 (role not found, before Keycloak is touched)', () => pm.response.to.have.status(404));",
+                                    "pm.test('message mentions role', () => {",
+                                    "    pm.expect(pm.response.text().toLowerCase()).to.include('role');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "5.5 Create with non-existent company (FK violation, Keycloak rolls back)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" },
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"request_body\": {\n        \"user_role_id\": {{test_admin_role_id}},\n        \"user_company_id\": 99999,\n        \"user_email\": \"{{badcompany_email}}\",\n        \"password\": \"TestPass1!\"\n    }\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/users/",
+                            "host": ["{{base_url}}"],
+                            "path": ["users", ""]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "prerequest",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.collectionVariables.set('badcompany_email', 'badco-' + Date.now() + '@example.com');"
+                                ]
+                            }
+                        },
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 404 (FK violation mapped to NotFound)', () => pm.response.to.have.status(404));"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "6. Conflict (409)",
+            "item": [
+                {
+                    "name": "6.1 Setup — create with unique email",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" },
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"request_body\": {\n        \"user_role_id\": {{test_admin_role_id}},\n        \"user_company_id\": {{test_user_company_id}},\n        \"user_email\": \"{{conflict_user_email}}\",\n        \"password\": \"TestPass1!\"\n    }\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/users/",
+                            "host": ["{{base_url}}"],
+                            "path": ["users", ""]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "prerequest",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.collectionVariables.set('conflict_user_email', 'conflict-' + Date.now() + '@example.com');"
+                                ]
+                            }
+                        },
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 201 (setup user created)', () => pm.response.to.have.status(201));",
+                                    "pm.collectionVariables.set('conflict_user_id', pm.response.json().data.user_id);"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "6.2 Create duplicate email (409)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" },
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"request_body\": {\n        \"user_role_id\": {{test_admin_role_id}},\n        \"user_company_id\": {{test_user_company_id}},\n        \"user_email\": \"{{conflict_user_email}}\",\n        \"password\": \"TestPass1!\"\n    }\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/users/",
+                            "host": ["{{base_url}}"],
+                            "path": ["users", ""]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 409 (duplicate email)', () => pm.response.to.have.status(409));",
+                                    "// Note: depending on whether Keycloak or Postgres rejects first, the message may differ.",
+                                    "// We only assert the status here so the test is robust to that ordering."
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "6.3 Cleanup — delete the conflict user",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/users/{{conflict_user_id}}",
+                            "host": ["{{base_url}}"],
+                            "path": ["users", "{{conflict_user_id}}"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 200 (cleanup succeeded)', () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "7. Disabled-company gating (super_admin bypass)",
+            "item": [
+                {
+                    "name": "7.1 Create a second scratch company (left disabled)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" },
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"request_body\": {\n        \"company_name\": \"{{disabled_company_name}}\"\n    }\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/companies/",
+                            "host": ["{{base_url}}"],
+                            "path": ["companies", ""]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "prerequest",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.collectionVariables.set('disabled_company_name', 'Disabled Co ' + Date.now());"
+                                ]
+                            }
+                        },
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 201', () => pm.response.to.have.status(201));",
+                                    "pm.test('company starts disabled', () => {",
+                                    "    pm.expect(pm.response.json().data.company_enabled).to.equal(false);",
+                                    "});",
+                                    "pm.collectionVariables.set('disabled_company_id', pm.response.json().data.company_id);"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "7.2 Create user in disabled company — super_admin bypass (201)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" },
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"request_body\": {\n        \"user_role_id\": {{test_admin_role_id}},\n        \"user_company_id\": {{disabled_company_id}},\n        \"user_email\": \"{{disabled_user_email}}\",\n        \"password\": \"TestPass1!\"\n    }\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/users/",
+                            "host": ["{{base_url}}"],
+                            "path": ["users", ""]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "prerequest",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.collectionVariables.set('disabled_user_email', 'disabledco-' + Date.now() + '@example.com');"
+                                ]
+                            }
+                        },
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 201 (super_admin bypasses disabled-company gate)', () => pm.response.to.have.status(201));",
+                                    "pm.collectionVariables.set('disabled_user_id', pm.response.json().data.user_id);"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "7.3 Update user in disabled company — super_admin bypass (200)",
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" },
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"request_body\": {\n        \"user_first_name\": \"BypassUpdated\"\n    }\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/users/{{disabled_user_id}}",
+                            "host": ["{{base_url}}"],
+                            "path": ["users", "{{disabled_user_id}}"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 200 (super_admin bypasses disabled-company gate on update)', () => pm.response.to.have.status(200));",
+                                    "pm.test('update applied', () => {",
+                                    "    pm.expect(pm.response.json().data.user_first_name).to.equal('BypassUpdated');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "7.4 Delete user in disabled company — super_admin bypass (200)",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/users/{{disabled_user_id}}",
+                            "host": ["{{base_url}}"],
+                            "path": ["users", "{{disabled_user_id}}"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 200 (super_admin bypasses disabled-company gate on delete)', () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "7.5 Cleanup — delete the second scratch company",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/companies/{{disabled_company_id}}",
+                            "host": ["{{base_url}}"],
+                            "path": ["companies", "{{disabled_company_id}}"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 200', () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "8. Cleanup",
+            "item": [
+                {
+                    "name": "8.1 Delete scratch company",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/companies/{{test_user_company_id}}",
+                            "host": ["{{base_url}}"],
+                            "path": ["companies", "{{test_user_company_id}}"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 200 (scratch company removed)', () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        }
+    ],
+    "variable": [
+        { "key": "test_admin_role_id", "value": "" },
+        { "key": "test_super_admin_role_id", "value": "" },
+        { "key": "test_user_company_id", "value": "" },
+        { "key": "test_user_company_name", "value": "" },
+        { "key": "test_user_id", "value": "" },
+        { "key": "test_user_email", "value": "" },
+        { "key": "forbidden_email", "value": "" },
+        { "key": "badrole_email", "value": "" },
+        { "key": "badcompany_email", "value": "" },
+        { "key": "conflict_user_id", "value": "" },
+        { "key": "conflict_user_email", "value": "" },
+        { "key": "disabled_company_id", "value": "" },
+        { "key": "disabled_company_name", "value": "" },
+        { "key": "disabled_user_id", "value": "" },
+        { "key": "disabled_user_email", "value": "" }
+    ]
+}

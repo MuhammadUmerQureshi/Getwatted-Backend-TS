@@ -47,6 +47,7 @@ class KeycloakAdminService {
             });
         }
         if (Date.now() - this.authedAt > this.authTtlMs) {
+            this.client.setConfig({ realmName: 'master' });
             try {
                 await this.client.auth({
                     username: config.keycloak.adminUsername,

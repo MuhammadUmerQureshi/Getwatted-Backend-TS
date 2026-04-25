@@ -1,3 +1,33 @@
+/**
+ * JSON Schema definitions for the users module.
+ *
+ * @remarks
+ * These schemas power two distinct layers at once:
+ *
+ * - **Runtime validation** — Fastify compiles them with Ajv and rejects
+ *   malformed requests before the handler runs.
+ * - **OpenAPI documentation** — `@fastify/swagger` lifts them straight
+ *   into the spec served at `/docs`.
+ *
+ * Field shapes here must stay in lock-step with the TypeScript types in
+ * {@link ../users.types.js | users.types.ts}; drift between the two
+ * causes silent 500s when the service returns data that fails response
+ * validation.
+ *
+ * Every schema is tagged `Users` for Swagger UI grouping, and every
+ * schema declares `bearerAuth` to advertise the authentication
+ * requirement.
+ *
+ * @packageDocumentation
+ */
+
+/**
+ * JSON Schema mirror of {@link User}.
+ *
+ * @remarks
+ * Includes the joined display fields (`user_role_name`, `company_name`)
+ * the repository emits alongside the raw foreign keys.
+ */
 const userObject = {
     type: 'object',
     properties: {
@@ -15,6 +45,12 @@ const userObject = {
     },
 };
 
+/**
+ * Wrap a payload schema in the service's standard response envelope.
+ *
+ * @param dataSchema - JSON Schema describing the `data` field of the response.
+ * @returns A JSON Schema object with `message`, `request_id`, and `data` properties.
+ */
 const apiResponse = (dataSchema: object) => ({
     type: 'object',
     properties: {
@@ -24,12 +60,25 @@ const apiResponse = (dataSchema: object) => ({
     },
 });
 
+/**
+ * Schema for the `:id` URL parameter shared by single-resource routes.
+ *
+ * @remarks
+ * Unlike most other modules, the `id` is a **string** (UUID) because user
+ * ids are minted by Keycloak rather than auto-incremented by Postgres.
+ */
 const idParam = {
     type: 'object',
     required: ['id'],
     properties: { id: { type: 'string' } },
 };
 
+/**
+ * Wrap a body payload in the service's standard request envelope.
+ *
+ * @param bodySchema - JSON Schema describing the `request_body` field.
+ * @returns A JSON Schema object expecting `{ message?, request_info?, request_body }`.
+ */
 const requestBody = (bodySchema: object) => ({
     type: 'object',
     required: ['request_body'],
@@ -40,8 +89,19 @@ const requestBody = (bodySchema: object) => ({
     },
 });
 
+/**
+ * Bearer-token security requirement applied to every route in the module.
+ */
 const security = [{ bearerAuth: [] }];
 
+/**
+ * Fastify route schema for `GET /users`.
+ *
+ * @remarks
+ * No body, no params. Returns an array of {@link User}; the service
+ * filters the array down to the caller's tenant unless they are
+ * `super_admin`.
+ */
 export const listUsersSchema = {
     tags: ['Users'],
     security,
@@ -50,6 +110,9 @@ export const listUsersSchema = {
     },
 };
 
+/**
+ * Fastify route schema for `GET /users/:id`.
+ */
 export const getUserByIdSchema = {
     tags: ['Users'],
     security,
@@ -59,6 +122,21 @@ export const getUserByIdSchema = {
     },
 };
 
+/**
+ * Fastify route schema for `POST /users`.
+ *
+ * @remarks
+ * Required fields cover the minimum needed to provision an identity in
+ * both Keycloak and Postgres:
+ *
+ * - `user_role_id` — application role; the service rejects the
+ *   `super_admin` role at this endpoint.
+ * - `user_email` — Keycloak username and login identifier.
+ * - `password` — initial credential, ≥ 8 characters.
+ * - `user_company_id` — owning tenant.
+ *
+ * Profile fields (`first_name`, `last_name`, `phone`) are optional.
+ */
 export const createUserSchema = {
     tags: ['Users'],
     security,
@@ -80,6 +158,19 @@ export const createUserSchema = {
     },
 };
 
+/**
+ * Fastify route schema for `PUT /users/:id`.
+ *
+ * @remarks
+ * Every field is optional — a partial update only writes the columns
+ * present in the body. Note that `user_role_id` and `user_company_id`
+ * are accepted by the schema but silently stripped by the service for
+ * non-`super_admin` callers (see {@link UpdateUserBody}).
+ *
+ * `user_email` is **not** validated as an email format here so partial
+ * updates that don't touch the field are not constrained — but the
+ * underlying Keycloak update will reject malformed emails downstream.
+ */
 export const updateUserSchema = {
     tags: ['Users'],
     security,
@@ -100,6 +191,14 @@ export const updateUserSchema = {
     },
 };
 
+/**
+ * Fastify route schema for `DELETE /users/:id`.
+ *
+ * @remarks
+ * On success returns `200` with an empty `data` object. The service
+ * removes the user from Keycloak first, then Postgres; failure modes
+ * are mapped in {@link UsersService.delete}.
+ */
 export const deleteUserSchema = {
     tags: ['Users'],
     security,
