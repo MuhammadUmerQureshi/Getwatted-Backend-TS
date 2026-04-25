@@ -10,8 +10,8 @@ export interface DatabaseConfig {
 export interface KeycloakConfig {
     url: string;
     realm: string;
-    adminUsername: string;
-    adminPassword: string;
+    adminClientId: string;
+    adminClientSecret: string;
     clientId: string;
     clientSecret: string;
 }

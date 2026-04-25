@@ -1,7 +1,7 @@
 import KcAdminClient from '@keycloak/keycloak-admin-client';
 import { config } from '../config/index.js';
 import { createLogger } from '../logger/index.js';
-import { ConflictError, NotFoundError, InternalServerError } from '../errors/http-errors.js';
+import { BadRequestError, ConflictError, NotFoundError, InternalServerError } from '../errors/http-errors.js';
 
 const log = createLogger('keycloak.admin');
 
@@ -43,17 +43,15 @@ class KeycloakAdminService {
         if (!this.client) {
             this.client = new KcAdminClient({
                 baseUrl: config.keycloak.url,
-                realmName: 'master',
+                realmName: config.keycloak.realm,
             });
         }
         if (Date.now() - this.authedAt > this.authTtlMs) {
-            this.client.setConfig({ realmName: 'master' });
             try {
                 await this.client.auth({
-                    username: config.keycloak.adminUsername,
-                    password: config.keycloak.adminPassword,
-                    grantType: 'password',
-                    clientId: 'admin-cli',
+                    grantType: 'client_credentials',
+                    clientId: config.keycloak.adminClientId,
+                    clientSecret: config.keycloak.adminClientSecret,
                 });
                 this.authedAt = Date.now();
             } catch (err) {
@@ -62,7 +60,6 @@ class KeycloakAdminService {
                 throw new InternalServerError('Keycloak admin unavailable');
             }
         }
-        this.client.setConfig({ realmName: config.keycloak.realm });
         return this.client;
     }
 
@@ -109,7 +106,6 @@ class KeycloakAdminService {
             }
 
             await client.users.update({ id }, {
-                username: input.email ?? existing.username,
                 email: input.email ?? existing.email,
                 firstName: input.firstName ?? existing.firstName,
                 lastName: input.lastName ?? existing.lastName,
@@ -135,9 +131,12 @@ class KeycloakAdminService {
     private mapError(err: unknown, action: string): Error {
         const response = (err as { response?: { status?: number; data?: { errorMessage?: string } } })?.response;
         const status = response?.status;
-        const kcMessage = response?.data?.errorMessage;
+        const kcMessage = response?.data?.errorMessage
+            ?? (err as { responseData?: { errorMessage?: string } })?.responseData?.errorMessage
+            ?? (err as Error)?.message;
         if (status === 409) return new ConflictError(kcMessage ?? 'Conflict in Keycloak');
         if (status === 404) return new NotFoundError('User not found in Keycloak');
+        if (status === 400) return new BadRequestError(kcMessage ?? 'Invalid request to Keycloak');
         log.error({ err, status, action }, 'Keycloak admin call failed');
         return new InternalServerError('Keycloak admin unavailable');
     }
