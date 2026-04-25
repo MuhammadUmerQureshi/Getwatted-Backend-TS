@@ -25,7 +25,7 @@ export class PaymentsService {
     async getAll(caller: JwtPayload): Promise<Payment[]> {
         if (caller.user_role === 'super_admin') return this.repo.findAll();
         if (caller.user_role === 'driver') return this.repo.findByDriverSub(caller.sub);
-        if (caller.company_id === null) throw new ForbiddenError('No company assigned');
+        if (caller.company_id === undefined) throw new ForbiddenError('No company assigned');
         return this.repo.findByCompanyId(caller.company_id);
     }
 

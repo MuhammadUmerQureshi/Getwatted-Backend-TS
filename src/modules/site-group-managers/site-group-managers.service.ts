@@ -16,7 +16,7 @@ export class SiteGroupManagersService {
 
     async getAll(caller: JwtPayload): Promise<SiteGroupManager[]> {
         if (caller.user_role === 'super_admin') return this.repo.findAll();
-        if (caller.company_id === null) throw new ForbiddenError('No company assigned');
+        if (caller.company_id === undefined) throw new ForbiddenError('No company assigned');
         if (caller.user_role === 'manager') return this.repo.findByManagerUserId(caller.sub);
         return this.repo.findByCompanyId(caller.company_id);
     }
@@ -30,7 +30,7 @@ export class SiteGroupManagersService {
 
     async create(body: CreateSiteGroupManagerBody, caller: JwtPayload): Promise<SiteGroupManager> {
         if (caller.user_role !== 'super_admin') {
-            if (caller.company_id === null) throw new ForbiddenError('No company assigned');
+            if (caller.company_id === undefined) throw new ForbiddenError('No company assigned');
             await this.assertGroupBelongsToCompany(body.site_group_id, caller.company_id);
         }
 

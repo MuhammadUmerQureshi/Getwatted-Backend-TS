@@ -16,7 +16,7 @@ export class ConnectorsService {
 
     async getAll(caller: JwtPayload): Promise<Connector[]> {
         if (caller.user_role === 'super_admin') return this.repo.findAll();
-        if (caller.company_id === null) throw new ForbiddenError('No company assigned');
+        if (caller.company_id === undefined) throw new ForbiddenError('No company assigned');
         return this.repo.findByCompanyId(caller.company_id);
     }
 
@@ -27,7 +27,7 @@ export class ConnectorsService {
             if (found === null) throw new NotFoundError(`Connector ${connectorId} not found`);
             companyId = found;
         } else {
-            if (caller.company_id === null) throw new ForbiddenError('No company assigned');
+            if (caller.company_id === undefined) throw new ForbiddenError('No company assigned');
             companyId = caller.company_id;
         }
         const connector = await this.repo.findById(siteId, chargerId, connectorId, companyId);
@@ -42,7 +42,7 @@ export class ConnectorsService {
             if (body.connector_company_id == null) throw new BadRequestError('connector_company_id is required for super_admin');
             companyId = body.connector_company_id;
         } else {
-            if (caller.company_id === null) throw new ForbiddenError('No company assigned');
+            if (caller.company_id === undefined) throw new ForbiddenError('No company assigned');
             companyId = caller.company_id;
         }
 

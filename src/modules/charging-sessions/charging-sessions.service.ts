@@ -16,7 +16,7 @@ export class ChargingSessionsService {
 
     async getAll(caller: JwtPayload): Promise<ChargingSession[]> {
         if (caller.user_role === 'super_admin') return this.repo.findAll();
-        if (caller.company_id === null) throw new ForbiddenError('No company assigned');
+        if (caller.company_id === undefined) throw new ForbiddenError('No company assigned');
         if (caller.user_role === 'driver') {
             const driverId = await this.getDriverIdOrThrow(caller.sub);
             return this.repo.findByDriverId(driverId);
@@ -37,7 +37,7 @@ export class ChargingSessionsService {
             if (body.charging_session_company_id == null) throw new BadRequestError('charging_session_company_id is required for super_admin');
             companyId = body.charging_session_company_id;
         } else {
-            if (caller.company_id === null) throw new ForbiddenError('No company assigned');
+            if (caller.company_id === undefined) throw new ForbiddenError('No company assigned');
             companyId = caller.company_id;
         }
 
@@ -87,7 +87,7 @@ export class ChargingSessionsService {
 
     private async enforceScope(target: ChargingSession, caller: JwtPayload): Promise<void> {
         if (caller.user_role === 'super_admin') return;
-        if (caller.company_id === null) throw new ForbiddenError('No company assigned');
+        if (caller.company_id === undefined) throw new ForbiddenError('No company assigned');
         if (caller.user_role === 'driver') {
             const driverId = await this.getDriverIdOrThrow(caller.sub);
             if (target.charging_session_driver_id !== driverId) throw new ForbiddenError('Access denied to this session');

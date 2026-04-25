@@ -1,14 +1,12 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import type { FastifyRequest, FastifyReply } from 'fastify';
-import { config } from '../config/index.js';
+import { links } from '../config/conf.js';
 import type { JwtPayload, UserRole } from '../types/jwt.types.js';
 import { UnauthorizedError, ForbiddenError } from '../errors/http-errors.js';
 
-const JWKS = createRemoteJWKSet(
-    new URL(`${config.keycloak.url}/realms/${config.keycloak.realm}/protocol/openid-connect/certs`)
-);
+const JWKS = createRemoteJWKSet(new URL(links.keycloakJwks));
 
-const ISSUER = `${config.keycloak.url}/realms/${config.keycloak.realm}`;
+const ISSUER = links.keycloakIssuer;
 
 export async function authenticate(request: FastifyRequest, _reply: FastifyReply): Promise<void> {
     const auth = request.headers.authorization;

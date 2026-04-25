@@ -16,7 +16,7 @@ export class DriversService {
 
     async getAll(caller: JwtPayload): Promise<Driver[]> {
         if (caller.user_role === 'super_admin') return this.repo.findAll();
-        if (caller.company_id === null) throw new ForbiddenError('No company assigned');
+        if (caller.company_id === undefined) throw new ForbiddenError('No company assigned');
         return this.repo.findByCompanyId(caller.company_id);
     }
 

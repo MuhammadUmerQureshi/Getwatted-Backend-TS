@@ -36,6 +36,7 @@ export class UsersRepository extends BaseRepository {
     }
 
     async create(
+        userId: string,
         userRoleId: number,
         companyId: number | null,
         firstName?: string,
@@ -45,9 +46,9 @@ export class UsersRepository extends BaseRepository {
     ): Promise<User> {
         const result = await this.query<{ user_id: string }>(
             `INSERT INTO users (user_id, user_role_id, user_company_id, user_first_name, user_last_name, user_email, user_phone)
-             VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)
              RETURNING user_id`,
-            [userRoleId, companyId ?? null, firstName ?? null, lastName ?? null, email ?? null, phone ?? null]
+            [userId, userRoleId, companyId ?? null, firstName ?? null, lastName ?? null, email ?? null, phone ?? null]
         );
         return this.findById(result.rows[0].user_id) as Promise<User>;
     }

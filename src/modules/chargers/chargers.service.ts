@@ -16,7 +16,7 @@ export class ChargersService {
 
     async getAll(caller: JwtPayload): Promise<Charger[]> {
         if (caller.user_role === 'super_admin') return this.repo.findAll();
-        if (caller.company_id === null) throw new ForbiddenError('No company assigned');
+        if (caller.company_id === undefined) throw new ForbiddenError('No company assigned');
         return this.repo.findByCompanyId(caller.company_id);
     }
 
@@ -25,7 +25,7 @@ export class ChargersService {
         if (caller.user_role === 'super_admin') {
             charger = await this.repo.findByIdNoCompany(siteId, chargerId);
         } else {
-            if (caller.company_id === null) throw new ForbiddenError('No company assigned');
+            if (caller.company_id === undefined) throw new ForbiddenError('No company assigned');
             charger = await this.repo.findById(siteId, chargerId, caller.company_id);
         }
         if (!charger) throw new NotFoundError(`Charger ${chargerId} not found`);
@@ -39,7 +39,7 @@ export class ChargersService {
             if (body.charger_company_id == null) throw new BadRequestError('charger_company_id is required for super_admin');
             companyId = body.charger_company_id;
         } else {
-            if (caller.company_id === null) throw new ForbiddenError('No company assigned');
+            if (caller.company_id === undefined) throw new ForbiddenError('No company assigned');
             companyId = caller.company_id;
         }
 

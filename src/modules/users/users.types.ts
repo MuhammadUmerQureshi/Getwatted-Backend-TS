@@ -14,11 +14,12 @@ export interface User {
 
 export interface CreateUserBody {
     user_role_id: number;
+    user_email: string;
+    password: string;
+    user_company_id: number;
     user_first_name?: string;
     user_last_name?: string;
-    user_email?: string;
     user_phone?: string;
-    user_company_id?: number;
 }
 
 export interface UpdateUserBody {

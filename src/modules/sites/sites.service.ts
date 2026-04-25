@@ -16,7 +16,7 @@ export class SitesService {
 
     async getAll(caller: JwtPayload): Promise<Site[]> {
         if (caller.user_role === 'super_admin') return this.repo.findAll();
-        if (caller.company_id === null) throw new ForbiddenError('No company assigned');
+        if (caller.company_id === undefined) throw new ForbiddenError('No company assigned');
         if (caller.user_role === 'manager') return this.repo.findByManagerUserId(caller.sub);
         return this.repo.findByCompanyId(caller.company_id);
     }

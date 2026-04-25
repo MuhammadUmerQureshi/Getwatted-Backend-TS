@@ -16,7 +16,7 @@ export class CompaniesService {
 
     async getAll(user: JwtPayload): Promise<Company[]> {
         if (user.user_role === 'super_admin') return this.repo.findAll();
-        if (user.company_id === null) throw new ForbiddenError('No company assigned');
+        if (user.company_id === undefined) throw new ForbiddenError('No company assigned');
         const company = await this.repo.findById(user.company_id);
         return company ? [company] : [];
     }

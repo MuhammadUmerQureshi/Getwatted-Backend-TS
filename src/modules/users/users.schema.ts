@@ -64,14 +64,15 @@ export const createUserSchema = {
     security,
     body: requestBody({
         type: 'object',
-        required: ['user_role_id'],
+        required: ['user_role_id', 'user_email', 'password', 'user_company_id'],
         properties: {
             user_role_id: { type: 'integer' },
             user_first_name: { type: 'string' },
             user_last_name: { type: 'string' },
-            user_email: { type: 'string' },
+            user_email: { type: 'string', format: 'email' },
             user_phone: { type: 'string' },
             user_company_id: { type: 'integer' },
+            password: { type: 'string', minLength: 8 },
         },
     }),
     response: {
