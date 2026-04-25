@@ -652,6 +652,172 @@
                             }
                         }
                     ]
+                },
+                {
+                    "name": "4.2 Setup — create temp admin user for role-transition tests",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" },
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"request_body\": {\n        \"user_role_id\": {{test_admin_role_id}},\n        \"user_company_id\": {{test_user_company_id}},\n        \"user_email\": \"{{transition_user_email}}\",\n        \"password\": \"TestPass1!\"\n    }\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/users/",
+                            "host": ["{{base_url}}"],
+                            "path": ["users", ""]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "prerequest",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.collectionVariables.set('transition_user_email', 'transition-' + Date.now() + '@example.com');"
+                                ]
+                            }
+                        },
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 201 (setup user created)', () => pm.response.to.have.status(201));",
+                                    "pm.collectionVariables.set('transition_user_id', pm.response.json().data.user_id);"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "4.3 Update — promote admin to super_admin is forbidden",
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" },
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"request_body\": {\n        \"user_role_id\": {{test_super_admin_role_id}}\n    }\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/users/{{transition_user_id}}",
+                            "host": ["{{base_url}}"],
+                            "path": ["users", "{{transition_user_id}}"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 403', () => pm.response.to.have.status(403));",
+                                    "pm.test('message mentions super_admin promotion', () => {",
+                                    "    pm.expect(pm.response.text().toLowerCase()).to.include('super_admin');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "4.4 Lookup — find an existing super_admin user id",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/users/",
+                            "host": ["{{base_url}}"],
+                            "path": ["users", ""]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                                    "",
+                                    "const users = pm.response.json().data;",
+                                    "const sa = users.find(u => u.user_role_name === 'super_admin');",
+                                    "pm.test('at least one super_admin exists in the system', () => {",
+                                    "    pm.expect(sa, 'need a super_admin to exercise the demotion guard').to.exist;",
+                                    "});",
+                                    "if (sa) pm.collectionVariables.set('super_admin_demote_user_id', sa.user_id);"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "4.5 Update — demote super_admin to admin is forbidden",
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" },
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"request_body\": {\n        \"user_role_id\": {{test_admin_role_id}}\n    }\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/users/{{super_admin_demote_user_id}}",
+                            "host": ["{{base_url}}"],
+                            "path": ["users", "{{super_admin_demote_user_id}}"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 403', () => pm.response.to.have.status(403));",
+                                    "pm.test('message mentions super_admin', () => {",
+                                    "    pm.expect(pm.response.text().toLowerCase()).to.include('super_admin');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "4.6 Cleanup — delete temp admin user",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/users/{{transition_user_id}}",
+                            "host": ["{{base_url}}"],
+                            "path": ["users", "{{transition_user_id}}"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 200 (cleanup succeeded)', () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ]
                 }
             ]
         },
@@ -1148,6 +1314,9 @@
         { "key": "disabled_company_id", "value": "" },
         { "key": "disabled_company_name", "value": "" },
         { "key": "disabled_user_id", "value": "" },
-        { "key": "disabled_user_email", "value": "" }
+        { "key": "disabled_user_email", "value": "" },
+        { "key": "transition_user_id", "value": "" },
+        { "key": "transition_user_email", "value": "" },
+        { "key": "super_admin_demote_user_id", "value": "" }
     ]
 }

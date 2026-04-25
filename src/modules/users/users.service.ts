@@ -244,6 +244,12 @@ export class UsersService {
         if (body.user_role_id !== undefined) {
             newRoleName = await this.repo.findRoleNameById(body.user_role_id);
             if (!newRoleName) throw new NotFoundError('Role not found');
+            if (newRoleName === 'super_admin') {
+                throw new ForbiddenError('Users cannot be promoted to super_admin via this endpoint');
+            }
+            if (existing.user_role_name === 'super_admin') {
+                throw new ForbiddenError('super_admin role cannot be changed via this endpoint');
+            }
         }
 
         const kcUpdate: UpdateKeycloakUserInput = {};
