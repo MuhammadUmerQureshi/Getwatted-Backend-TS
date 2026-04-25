@@ -1,3 +1,34 @@
+/**
+ * JSON Schema definitions for the companies module.
+ *
+ * @remarks
+ * These schemas power two distinct layers at once:
+ *
+ * - **Runtime validation** — Fastify compiles them with Ajv and rejects
+ *   malformed requests before the handler runs.
+ * - **OpenAPI documentation** — `@fastify/swagger` lifts them straight
+ *   into the spec served at `/docs`.
+ *
+ * Field shapes here must stay in lock-step with the TypeScript types in
+ * {@link ../companies.types.js | companies.types.ts}; drift between the
+ * two causes silent 500s when the service returns data that fails
+ * response validation.
+ *
+ * Every schema is tagged `Companies` so Swagger UI groups them together,
+ * and every schema declares `bearerAuth` so the spec advertises that the
+ * endpoints require an authenticated request.
+ *
+ * @packageDocumentation
+ */
+
+/**
+ * JSON Schema mirror of {@link Company}.
+ *
+ * @remarks
+ * Used as the `data` payload inside the standard API response envelope
+ * produced by {@link apiResponse}. Branding fields are nullable to match
+ * the database columns.
+ */
 const companyObject = {
     type: 'object',
     properties: {
@@ -13,6 +44,19 @@ const companyObject = {
     },
 };
 
+/**
+ * Wrap a payload schema in the service's standard response envelope.
+ *
+ * @param dataSchema - JSON Schema describing the `data` field of the response.
+ * @returns A JSON Schema object with `message`, `request_id`, and `data` properties.
+ *
+ * @example
+ * ```ts
+ * response: {
+ *     200: apiResponse(companyObject),
+ * }
+ * ```
+ */
 const apiResponse = (dataSchema: object) => ({
     type: 'object',
     properties: {
@@ -22,12 +66,30 @@ const apiResponse = (dataSchema: object) => ({
     },
 });
 
+/**
+ * Schema for the `:id` URL parameter shared by single-resource routes.
+ *
+ * @remarks
+ * Fastify will coerce the string from the URL into an integer here, so
+ * downstream handlers receive a real `number` rather than a string.
+ */
 const idParam = {
     type: 'object',
     required: ['id'],
     properties: { id: { type: 'integer' } },
 };
 
+/**
+ * Wrap a body payload in the service's standard request envelope.
+ *
+ * @param bodySchema - JSON Schema describing the `request_body` field.
+ * @returns A JSON Schema object expecting `{ message?, request_info?, request_body }`.
+ *
+ * @remarks
+ * All write endpoints (`POST`, `PUT`) accept this envelope rather than the
+ * raw body so that callers can attach metadata (`message`, `request_info`)
+ * for audit/logging without polluting the domain payload.
+ */
 const requestBody = (bodySchema: object) => ({
     type: 'object',
     required: ['request_body'],
@@ -38,8 +100,23 @@ const requestBody = (bodySchema: object) => ({
     },
 });
 
+/**
+ * Bearer-token security requirement applied to every route in the module.
+ *
+ * @remarks
+ * Referenced in the OpenAPI spec as the `bearerAuth` scheme defined in
+ * {@link ../../main.js | main.ts}.
+ */
 const security = [{ bearerAuth: [] }];
 
+/**
+ * Fastify route schema for `GET /companies`.
+ *
+ * @remarks
+ * No body, no params. Returns an array of {@link Company}; the service
+ * filters the array down to the caller's tenant unless they are
+ * `super_admin`.
+ */
 export const listCompaniesSchema = {
     tags: ['Companies'],
     security,
@@ -48,6 +125,9 @@ export const listCompaniesSchema = {
     },
 };
 
+/**
+ * Fastify route schema for `GET /companies/:id`.
+ */
 export const getCompanyByIdSchema = {
     tags: ['Companies'],
     security,
@@ -57,6 +137,14 @@ export const getCompanyByIdSchema = {
     },
 };
 
+/**
+ * Fastify route schema for `POST /companies`.
+ *
+ * @remarks
+ * `company_name` is the only required field; branding fields are optional
+ * and can be filled in later via the update endpoint. A successful create
+ * returns `201 Created`.
+ */
 export const createCompanySchema = {
     tags: ['Companies'],
     security,
@@ -76,6 +164,14 @@ export const createCompanySchema = {
     },
 };
 
+/**
+ * Fastify route schema for `PUT /companies/:id`.
+ *
+ * @remarks
+ * Every field in the body is optional — a partial update only writes the
+ * columns that are present. An empty `request_body` is a valid no-op and
+ * returns the existing row unchanged.
+ */
 export const updateCompanySchema = {
     tags: ['Companies'],
     security,
@@ -96,6 +192,14 @@ export const updateCompanySchema = {
     },
 };
 
+/**
+ * Fastify route schema for `DELETE /companies/:id`.
+ *
+ * @remarks
+ * On success returns `200` with an empty `data` object. The service rejects
+ * deletes for companies with dependent rows (e.g. users) by mapping the
+ * Postgres foreign-key violation to a `409 Conflict`.
+ */
 export const deleteCompanySchema = {
     tags: ['Companies'],
     security,

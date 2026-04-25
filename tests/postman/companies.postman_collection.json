@@ -1,0 +1,747 @@
+{
+    "info": {
+        "name": "Getwatted — Companies (super_admin)",
+        "description": "Tests for /companies CRUD as super_admin. Self-contained: the Setup folder logs in and refreshes token_super_admin so this collection can run standalone. Run with the 'Getwatted Local' environment selected.",
+        "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+    },
+    "item": [
+        {
+            "name": "0. Setup",
+            "item": [
+                {
+                    "name": "Login — Super Admin (refresh token)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"email\": \"{{email_super_admin}}\",\n    \"password\": \"{{password_super_admin}}\"\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/auth/login",
+                            "host": ["{{base_url}}"],
+                            "path": ["auth", "login"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('login succeeded', () => pm.response.to.have.status(200));",
+                                    "const token = pm.response.json().data.access_token;",
+                                    "pm.expect(token, 'token must be present').to.be.a('string').and.not.empty;",
+                                    "pm.environment.set('token_super_admin', token);"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "1. CRUD lifecycle (happy path)",
+            "item": [
+                {
+                    "name": "1.1 Create company (201)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" },
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"request_body\": {\n        \"company_name\": \"{{test_company_name}}\",\n        \"company_brand_colour\": \"#FF6600\"\n    }\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/companies/",
+                            "host": ["{{base_url}}"],
+                            "path": ["companies", ""]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "prerequest",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "// Generate a unique company name per run so re-running the collection does not collide.",
+                                    "pm.collectionVariables.set('test_company_name', 'Postman Co ' + Date.now());"
+                                ]
+                            }
+                        },
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 201', () => pm.response.to.have.status(201));",
+                                    "",
+                                    "const body = pm.response.json();",
+                                    "",
+                                    "pm.test('envelope is correct', () => {",
+                                    "    pm.expect(body.message).to.equal('Created');",
+                                    "    pm.expect(body.request_id).to.match(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);",
+                                    "});",
+                                    "",
+                                    "pm.test('company shape is correct', () => {",
+                                    "    const c = body.data;",
+                                    "    pm.expect(c.company_id).to.be.a('number');",
+                                    "    pm.expect(c.company_name).to.equal(pm.collectionVariables.get('test_company_name'));",
+                                    "    pm.expect(c.company_enabled, 'new companies start disabled — DEFAULT FALSE').to.be.false;",
+                                    "    pm.expect(c.company_brand_colour).to.equal('#FF6600');",
+                                    "    pm.expect(c.created_at).to.be.a('string');",
+                                    "    pm.expect(c.updated_at).to.be.a('string');",
+                                    "});",
+                                    "",
+                                    "// Save id for the rest of the lifecycle folder",
+                                    "pm.collectionVariables.set('test_company_id', body.data.company_id);"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "1.2 Get by ID (200)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/companies/{{test_company_id}}",
+                            "host": ["{{base_url}}"],
+                            "path": ["companies", "{{test_company_id}}"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                                    "",
+                                    "const body = pm.response.json();",
+                                    "",
+                                    "pm.test('envelope is correct', () => {",
+                                    "    pm.expect(body.message).to.equal('OK');",
+                                    "    pm.expect(body.request_id).to.be.a('string');",
+                                    "});",
+                                    "",
+                                    "pm.test('returned company matches the one we created', () => {",
+                                    "    pm.expect(body.data.company_id).to.equal(Number(pm.collectionVariables.get('test_company_id')));",
+                                    "    pm.expect(body.data.company_name).to.equal(pm.collectionVariables.get('test_company_name'));",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "1.3 List companies (200)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/companies/",
+                            "host": ["{{base_url}}"],
+                            "path": ["companies", ""]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                                    "",
+                                    "const body = pm.response.json();",
+                                    "",
+                                    "pm.test('data is an array', () => {",
+                                    "    pm.expect(body.data).to.be.an('array');",
+                                    "});",
+                                    "",
+                                    "pm.test('our test company appears in the list', () => {",
+                                    "    const id = Number(pm.collectionVariables.get('test_company_id'));",
+                                    "    const found = body.data.find(c => c.company_id === id);",
+                                    "    pm.expect(found, 'created company should appear in list response').to.exist;",
+                                    "});",
+                                    "",
+                                    "pm.test('every row has the expected shape', () => {",
+                                    "    body.data.forEach(c => {",
+                                    "        pm.expect(c.company_id).to.be.a('number');",
+                                    "        pm.expect(c.company_name).to.be.a('string');",
+                                    "        pm.expect(c.company_enabled).to.be.a('boolean');",
+                                    "    });",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "1.4 Update company — partial (200)",
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" },
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"request_body\": {\n        \"company_brand_colour\": \"#0033CC\",\n        \"company_enabled\": true\n    }\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/companies/{{test_company_id}}",
+                            "host": ["{{base_url}}"],
+                            "path": ["companies", "{{test_company_id}}"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                                    "",
+                                    "const body = pm.response.json();",
+                                    "",
+                                    "pm.test('updated fields are reflected', () => {",
+                                    "    pm.expect(body.data.company_brand_colour).to.equal('#0033CC');",
+                                    "    pm.expect(body.data.company_enabled, 'update should have flipped enabled from false to true').to.be.true;",
+                                    "});",
+                                    "",
+                                    "pm.test('untouched fields are preserved (partial update)', () => {",
+                                    "    pm.expect(body.data.company_name).to.equal(pm.collectionVariables.get('test_company_name'));",
+                                    "});",
+                                    "",
+                                    "pm.test('updated_at moved forward', () => {",
+                                    "    pm.expect(new Date(body.data.updated_at).getTime()).to.be.at.least(new Date(body.data.created_at).getTime());",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "1.5 Delete company (200)",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/companies/{{test_company_id}}",
+                            "host": ["{{base_url}}"],
+                            "path": ["companies", "{{test_company_id}}"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                                    "",
+                                    "const body = pm.response.json();",
+                                    "",
+                                    "pm.test('envelope shows Deleted with empty data', () => {",
+                                    "    pm.expect(body.message).to.equal('Deleted');",
+                                    "    pm.expect(body.data).to.eql({});",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "1.6 Confirm deletion — Get returns 404",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/companies/{{test_company_id}}",
+                            "host": ["{{base_url}}"],
+                            "path": ["companies", "{{test_company_id}}"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 404 (row really gone)', () => pm.response.to.have.status(404));",
+                                    "pm.test('error message mentions not found', () => {",
+                                    "    pm.expect(pm.response.text().toLowerCase()).to.include('not found');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "2. Bad input (400)",
+            "item": [
+                {
+                    "name": "2.1 Create — missing request_body envelope",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" },
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"company_name\": \"Skips the envelope\"\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/companies/",
+                            "host": ["{{base_url}}"],
+                            "path": ["companies", ""]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 400', () => pm.response.to.have.status(400));",
+                                    "pm.test('error mentions request_body', () => {",
+                                    "    pm.expect(pm.response.text().toLowerCase()).to.include('request_body');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "2.2 Create — missing company_name",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" },
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"request_body\": {\n        \"company_brand_colour\": \"#FF0000\"\n    }\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/companies/",
+                            "host": ["{{base_url}}"],
+                            "path": ["companies", ""]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 400', () => pm.response.to.have.status(400));",
+                                    "pm.test('error mentions company_name', () => {",
+                                    "    pm.expect(pm.response.text().toLowerCase()).to.include('company_name');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "2.3 Create — empty company_name",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" },
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"request_body\": {\n        \"company_name\": \"\"\n    }\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/companies/",
+                            "host": ["{{base_url}}"],
+                            "path": ["companies", ""]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 400 (minLength: 1)', () => pm.response.to.have.status(400));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "2.4 Create — wrong type for company_name (object, non-coercible)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" },
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"request_body\": {\n        \"company_name\": { \"nested\": \"object\" }\n    }\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/companies/",
+                            "host": ["{{base_url}}"],
+                            "path": ["companies", ""]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "// NOTE: A primitive like the number 12345 would be silently coerced to '12345'",
+                                    "// by Ajv (Fastify's default coerceTypes). Using an object guarantees rejection.",
+                                    "pm.test('status is 400', () => pm.response.to.have.status(400));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "2.5 Update — wrong type for company_enabled",
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" },
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"request_body\": {\n        \"company_enabled\": \"yes\"\n    }\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/companies/1",
+                            "host": ["{{base_url}}"],
+                            "path": ["companies", "1"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 400 (boolean expected)', () => pm.response.to.have.status(400));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "2.6 Get — non-numeric ID in URL",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/companies/abc",
+                            "host": ["{{base_url}}"],
+                            "path": ["companies", "abc"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 400 (id must be integer)', () => pm.response.to.have.status(400));"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "3. Auth (401)",
+            "item": [
+                {
+                    "name": "3.1 List — no Authorization header",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{base_url}}/companies/",
+                            "host": ["{{base_url}}"],
+                            "path": ["companies", ""]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 401', () => pm.response.to.have.status(401));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "3.2 List — invalid bearer token",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer not.a.real.token" }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/companies/",
+                            "host": ["{{base_url}}"],
+                            "path": ["companies", ""]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 401', () => pm.response.to.have.status(401));"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "4. Not found (404)",
+            "item": [
+                {
+                    "name": "4.1 Get non-existent company",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/companies/99999999",
+                            "host": ["{{base_url}}"],
+                            "path": ["companies", "99999999"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 404', () => pm.response.to.have.status(404));",
+                                    "pm.test('message mentions not found', () => {",
+                                    "    pm.expect(pm.response.text().toLowerCase()).to.include('not found');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "4.2 Update non-existent company",
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" },
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"request_body\": {\n        \"company_name\": \"Will Never Exist\"\n    }\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/companies/99999999",
+                            "host": ["{{base_url}}"],
+                            "path": ["companies", "99999999"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 404', () => pm.response.to.have.status(404));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "4.3 Delete non-existent company",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/companies/99999999",
+                            "host": ["{{base_url}}"],
+                            "path": ["companies", "99999999"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 404', () => pm.response.to.have.status(404));"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "5. Conflict (409)",
+            "item": [
+                {
+                    "name": "5.1 Setup — create with unique name",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" },
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"request_body\": {\n        \"company_name\": \"{{conflict_company_name}}\"\n    }\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/companies/",
+                            "host": ["{{base_url}}"],
+                            "path": ["companies", ""]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "prerequest",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.collectionVariables.set('conflict_company_name', 'Conflict Co ' + Date.now());"
+                                ]
+                            }
+                        },
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 201 (setup row created)', () => pm.response.to.have.status(201));",
+                                    "pm.collectionVariables.set('conflict_company_id', pm.response.json().data.company_id);"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "5.2 Create duplicate (409)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" },
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"request_body\": {\n        \"company_name\": \"{{conflict_company_name}}\"\n    }\n}",
+                            "options": { "raw": { "language": "json" } }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/companies/",
+                            "host": ["{{base_url}}"],
+                            "path": ["companies", ""]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 409 (duplicate name)', () => pm.response.to.have.status(409));",
+                                    "pm.test('message mentions already exists', () => {",
+                                    "    pm.expect(pm.response.text().toLowerCase()).to.include('already exists');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "5.3 Cleanup — delete the conflict row",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [
+                            { "key": "Authorization", "value": "Bearer {{token_super_admin}}" }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/companies/{{conflict_company_id}}",
+                            "host": ["{{base_url}}"],
+                            "path": ["companies", "{{conflict_company_id}}"]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('status is 200 (cleanup succeeded)', () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        }
+    ],
+    "variable": [
+        { "key": "test_company_id", "value": "" },
+        { "key": "test_company_name", "value": "" },
+        { "key": "conflict_company_id", "value": "" },
+        { "key": "conflict_company_name", "value": "" }
+    ]
+}
