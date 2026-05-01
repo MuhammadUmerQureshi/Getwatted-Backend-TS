@@ -13,7 +13,7 @@
  */
 
 import { BaseRepository } from '../../database/base.repository.js';
-import type { Company, UpdateCompanyBody } from './companies.types.js';
+import type { Company, UpdateCompany } from './companies.types.js';
 
 /**
  * CRUD repository for the `companies` table.
@@ -93,7 +93,7 @@ export class CompaniesRepository extends BaseRepository {
      * Apply a partial update to a company row.
      *
      * @param id - Surrogate `company_id` of the row to update.
-     * @param fields - Subset of {@link UpdateCompanyBody} fields to write.
+     * @param fields - Subset of {@link UpdateCompany} fields to write.
      *                 Keys that are `undefined` are skipped, so callers can
      *                 pass through a request body verbatim without
      *                 stripping absent fields first.
@@ -110,7 +110,7 @@ export class CompaniesRepository extends BaseRepository {
      * surfaces as a Postgres `23505` and is mapped to a
      * {@link ConflictError} by the service layer.
      */
-    async update(id: number, fields: UpdateCompanyBody): Promise<Company | null> {
+    async update(id: number, fields: UpdateCompany): Promise<Company | null> {
         const setClauses: string[] = [];
         const values: unknown[] = [];
         let idx = 1;

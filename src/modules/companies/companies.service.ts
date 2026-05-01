@@ -16,7 +16,7 @@
 
 import type { Pool } from 'pg';
 import { CompaniesRepository } from './companies.repository.js';
-import type { Company, CreateCompanyBody, UpdateCompanyBody } from './companies.types.js';
+import type { Company, CreateCompany, UpdateCompany } from './companies.types.js';
 import type { JwtPayload } from '../../types/jwt.types.js';
 import { NotFoundError, ConflictError, ForbiddenError } from '../../errors/http-errors.js';
 import { createLogger } from '../../logger/index.js';
@@ -88,7 +88,7 @@ export class CompaniesService {
     /**
      * Create a new company.
      *
-     * @param body - Validated {@link CreateCompanyBody} payload.
+     * @param body - Validated {@link CreateCompany} payload.
      * @returns The freshly inserted {@link Company}, including
      *          database-assigned fields.
      *
@@ -103,7 +103,7 @@ export class CompaniesService {
      * @throws Any other database error is logged and re-thrown to bubble
      *         up to the global error handler.
      */
-    async create(body: CreateCompanyBody): Promise<Company> {
+    async create(body: CreateCompany): Promise<Company> {
         try {
             return await this.repo.create(
                 body.company_name,
@@ -123,7 +123,7 @@ export class CompaniesService {
      * Apply a partial update to an existing company.
      *
      * @param id - `company_id` of the row to update.
-     * @param body - Subset of {@link UpdateCompanyBody} fields to write.
+     * @param body - Subset of {@link UpdateCompany} fields to write.
      * @param user - Decoded JWT payload of the authenticated caller.
      * @returns The updated {@link Company} row, or — when `body` is empty
      *          — the existing row unchanged.
@@ -136,7 +136,7 @@ export class CompaniesService {
      * @throws {@link ConflictError} When the new `company_name` collides
      *         with an existing row (Postgres unique violation `23505`).
      */
-    async update(id: number, body: UpdateCompanyBody, user: JwtPayload): Promise<Company> {
+    async update(id: number, body: UpdateCompany, user: JwtPayload): Promise<Company> {
         this.enforceScope(id, user);
         const existing = await this.repo.findById(id);
         if (!existing) throw new NotFoundError(`Company ${id} not found`);

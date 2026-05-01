@@ -20,16 +20,17 @@
  *
  * @packageDocumentation
  */
+import { responseEnvelope, requestEnvelope } from '../../schemas/common.schema.js';
 
 /**
  * JSON Schema mirror of {@link Company}.
  *
  * @remarks
  * Used as the `data` payload inside the standard API response envelope
- * produced by {@link apiResponse}. Branding fields are nullable to match
+ * produced by {@link responseEnvelope}. Branding fields are nullable to match
  * the database columns.
  */
-const companyObject = {
+const companySchema = {
     type: 'object',
     properties: {
         company_id: { type: 'integer' },
@@ -45,60 +46,17 @@ const companyObject = {
 };
 
 /**
- * Wrap a payload schema in the service's standard response envelope.
- *
- * @param dataSchema - JSON Schema describing the `data` field of the response.
- * @returns A JSON Schema object with `message`, `request_id`, and `data` properties.
- *
- * @example
- * ```ts
- * response: {
- *     200: apiResponse(companyObject),
- * }
- * ```
- */
-const apiResponse = (dataSchema: object) => ({
-    type: 'object',
-    properties: {
-        message: { type: 'string' },
-        request_id: { type: 'string' },
-        data: dataSchema,
-    },
-});
-
-/**
  * Schema for the `:id` URL parameter shared by single-resource routes.
  *
  * @remarks
  * Fastify will coerce the string from the URL into an integer here, so
  * downstream handlers receive a real `number` rather than a string.
  */
-const idParam = {
+const companyParamSchema = {
     type: 'object',
     required: ['id'],
     properties: { id: { type: 'integer' } },
 };
-
-/**
- * Wrap a body payload in the service's standard request envelope.
- *
- * @param bodySchema - JSON Schema describing the `request_body` field.
- * @returns A JSON Schema object expecting `{ message?, request_info?, request_body }`.
- *
- * @remarks
- * All write endpoints (`POST`, `PUT`) accept this envelope rather than the
- * raw body so that callers can attach metadata (`message`, `request_info`)
- * for audit/logging without polluting the domain payload.
- */
-const requestBody = (bodySchema: object) => ({
-    type: 'object',
-    required: ['request_body'],
-    properties: {
-        message: { type: 'string' },
-        request_info: { type: 'object' },
-        request_body: bodySchema,
-    },
-});
 
 /**
  * Bearer-token security requirement applied to every route in the module.
@@ -117,23 +75,23 @@ const security = [{ bearerAuth: [] }];
  * filters the array down to the caller's tenant unless they are
  * `super_admin`.
  */
-export const listCompaniesSchema = {
+export const getCompaniesSchema = {
     tags: ['Companies'],
     security,
     response: {
-        200: apiResponse({ type: 'array', items: companyObject }),
+        200: responseEnvelope({ type: 'array', items: companySchema }),
     },
 };
 
 /**
  * Fastify route schema for `GET /companies/:id`.
  */
-export const getCompanyByIdSchema = {
+export const getCompanySchema = {
     tags: ['Companies'],
     security,
-    params: idParam,
+    params: companyParamSchema,
     response: {
-        200: apiResponse(companyObject),
+        200: responseEnvelope(companySchema),
     },
 };
 
@@ -145,10 +103,10 @@ export const getCompanyByIdSchema = {
  * and can be filled in later via the update endpoint. A successful create
  * returns `201 Created`.
  */
-export const createCompanySchema = {
+export const postCompanySchema = {
     tags: ['Companies'],
     security,
-    body: requestBody({
+    body: requestEnvelope({
         type: 'object',
         required: ['company_name'],
         properties: {
@@ -160,7 +118,7 @@ export const createCompanySchema = {
         },
     }),
     response: {
-        201: apiResponse(companyObject),
+        201: responseEnvelope(companySchema),
     },
 };
 
@@ -172,11 +130,11 @@ export const createCompanySchema = {
  * columns that are present. An empty `request_body` is a valid no-op and
  * returns the existing row unchanged.
  */
-export const updateCompanySchema = {
+export const putCompanySchema = {
     tags: ['Companies'],
     security,
-    params: idParam,
-    body: requestBody({
+    params: companyParamSchema,
+    body: requestEnvelope({
         type: 'object',
         properties: {
             company_name: { type: 'string', minLength: 1 },
@@ -188,7 +146,7 @@ export const updateCompanySchema = {
         },
     }),
     response: {
-        200: apiResponse(companyObject),
+        200: responseEnvelope(companySchema),
     },
 };
 
@@ -203,8 +161,8 @@ export const updateCompanySchema = {
 export const deleteCompanySchema = {
     tags: ['Companies'],
     security,
-    params: idParam,
+    params: companyParamSchema,
     response: {
-        200: apiResponse({ type: 'object' }),
+        200: responseEnvelope({ type: 'object' }),
     },
 };

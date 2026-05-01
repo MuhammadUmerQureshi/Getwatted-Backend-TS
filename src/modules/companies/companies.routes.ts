@@ -24,10 +24,10 @@ import {
     deleteCompany,
 } from './companies.controller.js';
 import {
-    listCompaniesSchema,
-    getCompanyByIdSchema,
-    createCompanySchema,
-    updateCompanySchema,
+    getCompaniesSchema,
+    getCompanySchema,
+    postCompanySchema,
+    putCompanySchema,
     deleteCompanySchema,
 } from './companies.schema.js';
 import { requirePermission } from '../../plugins/auth.plugin.js';
@@ -44,11 +44,11 @@ import { requirePermission } from '../../plugins/auth.plugin.js';
  *
  * | Method   | Path     | Permission        | Handler                 | Schema                    |
  * | -------- | -------- | ----------------- | ----------------------- | ------------------------- |
- * | `GET`    | `/`      | `company:read`    | {@link listCompanies}   | {@link listCompaniesSchema}   |
- * | `GET`    | `/:id`   | `company:read`    | {@link getCompanyById}  | {@link getCompanyByIdSchema}  |
- * | `POST`   | `/`      | `company:create`  | {@link createCompany}   | {@link createCompanySchema}   |
- * | `PUT`    | `/:id`   | `company:update`  | {@link updateCompany}   | {@link updateCompanySchema}   |
- * | `DELETE` | `/:id`   | `company:delete`  | {@link deleteCompany}   | {@link deleteCompanySchema}   |
+ * | `GET`    | `/`      | `company:read`    | {@link listCompanies}   | {@link getCompaniesSchema}  |
+ * | `GET`    | `/:id`   | `company:read`    | {@link getCompanyById}  | {@link getCompanySchema}    |
+ * | `POST`   | `/`      | `company:create`  | {@link createCompany}   | {@link postCompanySchema}   |
+ * | `PUT`    | `/:id`   | `company:update`  | {@link updateCompany}   | {@link putCompanySchema}    |
+ * | `DELETE` | `/:id`   | `company:delete`  | {@link deleteCompany}   | {@link deleteCompanySchema} |
  *
  * @example
  * ```ts
@@ -59,7 +59,7 @@ export async function companiesRoutes(fastify: FastifyInstance) {
     fastify.route({
         method: 'GET',
         url: '/',
-        schema: listCompaniesSchema,
+        schema: getCompaniesSchema,
         preHandler: [requirePermission('company:read')],
         handler: listCompanies,
     });
@@ -67,7 +67,7 @@ export async function companiesRoutes(fastify: FastifyInstance) {
     fastify.route({
         method: 'GET',
         url: '/:id',
-        schema: getCompanyByIdSchema,
+        schema: getCompanySchema,
         preHandler: [requirePermission('company:read')],
         handler: getCompanyById,
     });
@@ -75,7 +75,7 @@ export async function companiesRoutes(fastify: FastifyInstance) {
     fastify.route({
         method: 'POST',
         url: '/',
-        schema: createCompanySchema,
+        schema: postCompanySchema,
         preHandler: [requirePermission('company:create')],
         handler: createCompany,
     });
@@ -83,7 +83,7 @@ export async function companiesRoutes(fastify: FastifyInstance) {
     fastify.route({
         method: 'PUT',
         url: '/:id',
-        schema: updateCompanySchema,
+        schema: putCompanySchema,
         preHandler: [requirePermission('company:update')],
         handler: updateCompany,
     });

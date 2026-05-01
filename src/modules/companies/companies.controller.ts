@@ -18,7 +18,7 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { CompaniesService } from './companies.service.js';
 import type { ApiRequest } from '../../types/api.types.js';
-import type { CreateCompanyBody, UpdateCompanyBody } from './companies.types.js';
+import type { CreateCompany, UpdateCompany } from './companies.types.js';
 
 /**
  * Handle `GET /companies`.
@@ -67,7 +67,7 @@ export async function getCompanyById(
  *
  * @param request - Fastify request whose body is the standard
  *                  {@link ApiRequest} envelope wrapping a
- *                  {@link CreateCompanyBody}. Schema validation has
+ *                  {@link CreateCompany}. Schema validation has
  *                  already enforced that `request_body.company_name` is
  *                  present and non-empty.
  * @param reply - Fastify reply used to emit the JSON response.
@@ -78,7 +78,7 @@ export async function getCompanyById(
  *         with the same name already exists.
  */
 export async function createCompany(
-    request: FastifyRequest<{ Body: ApiRequest<CreateCompanyBody> }>,
+    request: FastifyRequest<{ Body: ApiRequest<CreateCompany> }>,
     reply: FastifyReply
 ) {
     const request_id = crypto.randomUUID();
@@ -102,7 +102,7 @@ export async function createCompany(
  *         `company_name` collides with an existing row.
  */
 export async function updateCompany(
-    request: FastifyRequest<{ Params: { id: number }; Body: ApiRequest<UpdateCompanyBody> }>,
+    request: FastifyRequest<{ Params: { id: number }; Body: ApiRequest<UpdateCompany> }>,
     reply: FastifyReply
 ) {
     const request_id = crypto.randomUUID();

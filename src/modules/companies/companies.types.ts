@@ -57,12 +57,12 @@ export interface Company {
  *
  * @remarks
  * Only `company_name` is required; the branding fields can be filled in
- * later via {@link UpdateCompanyBody}. `company_enabled` is intentionally
+ * later via {@link UpdateCompany}. `company_enabled` is intentionally
  * omitted — new companies are created **disabled** by the database default
  * (`company_enabled BOOLEAN DEFAULT FALSE`) and must be explicitly
  * enabled via the update endpoint once configured.
  */
-export interface CreateCompanyBody {
+export interface CreateCompany {
     /** Display name of the tenant. Must be unique. */
     company_name: string;
 
@@ -88,7 +88,7 @@ export interface CreateCompanyBody {
  * existing row unchanged (see
  * {@link ../companies.service.js | CompaniesService.update}).
  */
-export interface UpdateCompanyBody {
+export interface UpdateCompany {
     /** New display name. Must remain unique across the `companies` table. */
     company_name?: string;
 
