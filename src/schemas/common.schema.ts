@@ -35,6 +35,7 @@ export const requestEnvelope = (schema: object) => ({
     type: 'object',
     required: ['request_body'],
     properties: {
+        request_id: { type: 'string' },
         message: { type: 'string' },
         request_info: { type: 'object' },
         request_body: schema,

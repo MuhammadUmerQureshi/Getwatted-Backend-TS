@@ -81,7 +81,7 @@ export async function createCompany(
     request: FastifyRequest<{ Body: ApiRequest<CreateCompany> }>,
     reply: FastifyReply
 ) {
-    const request_id = crypto.randomUUID();
+    const request_id = request.body.request_id ?? crypto.randomUUID();
     const service = new CompaniesService(request.server.db);
     const company = await service.create(request.body.request_body);
     return reply.status(201).send({ message: 'Created', request_id, data: company });
@@ -105,7 +105,7 @@ export async function updateCompany(
     request: FastifyRequest<{ Params: { id: number }; Body: ApiRequest<UpdateCompany> }>,
     reply: FastifyReply
 ) {
-    const request_id = crypto.randomUUID();
+    const request_id = request.body.request_id ?? crypto.randomUUID();
     const service = new CompaniesService(request.server.db);
     const company = await service.update(request.params.id, request.body.request_body, request.user);
     return reply.send({ message: 'OK', request_id, data: company });
