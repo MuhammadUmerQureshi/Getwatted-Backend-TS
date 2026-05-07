@@ -1,3 +1,14 @@
+/**
+ * Route registration for the charging-sessions module.
+ *
+ * @remarks
+ * Wired into the root application at the `/charging-sessions` prefix
+ * from inside the authenticated route scope in
+ * {@link ../../main.js | main.ts}.
+ *
+ * @packageDocumentation
+ */
+
 import type { FastifyInstance } from 'fastify';
 import {
     listChargingSessions,
@@ -7,19 +18,22 @@ import {
     deleteChargingSession,
 } from './charging-sessions.controller.js';
 import {
-    listChargingSessionsSchema,
-    getChargingSessionByIdSchema,
-    createChargingSessionSchema,
-    updateChargingSessionSchema,
+    getChargingSessionsSchema,
+    getChargingSessionSchema,
+    postChargingSessionSchema,
+    putChargingSessionSchema,
     deleteChargingSessionSchema,
 } from './charging-sessions.schema.js';
 import { requirePermission } from '../../plugins/auth.plugin.js';
 
+/**
+ * Register the charging-sessions routes on a Fastify instance.
+ */
 export async function chargingSessionsRoutes(fastify: FastifyInstance) {
     fastify.route({
         method: 'GET',
         url: '/',
-        schema: listChargingSessionsSchema,
+        schema: getChargingSessionsSchema,
         preHandler: [requirePermission('charging_session:read')],
         handler: listChargingSessions,
     });
@@ -27,7 +41,7 @@ export async function chargingSessionsRoutes(fastify: FastifyInstance) {
     fastify.route({
         method: 'GET',
         url: '/:id',
-        schema: getChargingSessionByIdSchema,
+        schema: getChargingSessionSchema,
         preHandler: [requirePermission('charging_session:read')],
         handler: getChargingSessionById,
     });
@@ -35,7 +49,7 @@ export async function chargingSessionsRoutes(fastify: FastifyInstance) {
     fastify.route({
         method: 'POST',
         url: '/',
-        schema: createChargingSessionSchema,
+        schema: postChargingSessionSchema,
         preHandler: [requirePermission('charging_session:create')],
         handler: createChargingSession,
     });
@@ -43,7 +57,7 @@ export async function chargingSessionsRoutes(fastify: FastifyInstance) {
     fastify.route({
         method: 'PUT',
         url: '/:id',
-        schema: updateChargingSessionSchema,
+        schema: putChargingSessionSchema,
         preHandler: [requirePermission('charging_session:update')],
         handler: updateChargingSession,
     });

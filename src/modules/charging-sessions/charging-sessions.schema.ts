@@ -1,4 +1,27 @@
-const chargingSessionObject = {
+/**
+ * JSON Schema definitions for the charging-sessions module.
+ *
+ * @remarks
+ * These schemas power runtime validation (Fastify + Ajv) and OpenAPI
+ * documentation (`@fastify/swagger`). Field shapes here must stay in
+ * lock-step with the TypeScript types in
+ * {@link ../charging-sessions.types.js | charging-sessions.types.ts};
+ * drift causes silent 500s when the service returns data that fails
+ * response validation.
+ *
+ * @packageDocumentation
+ */
+
+import { responseEnvelope, requestEnvelope } from '../../schemas/common.schema.js';
+
+/**
+ * JSON Schema mirror of {@link ChargingSession}.
+ *
+ * @remarks
+ * Lifecycle and billing fields are nullable because a session can
+ * be in many intermediate states.
+ */
+const chargingSessionSchema = {
     type: 'object',
     properties: {
         charging_session_id: { type: 'integer' },
@@ -30,54 +53,50 @@ const chargingSessionObject = {
     },
 };
 
-const apiResponse = (dataSchema: object) => ({
-    type: 'object',
-    properties: {
-        message: { type: 'string' },
-        request_id: { type: 'string' },
-        data: dataSchema,
-    },
-});
-
-const idParam = {
+/**
+ * Schema for the `:id` URL parameter shared by single-resource routes.
+ */
+const chargingSessionParamSchema = {
     type: 'object',
     required: ['id'],
     properties: { id: { type: 'integer' } },
 };
 
-const requestBody = (bodySchema: object) => ({
-    type: 'object',
-    required: ['request_body'],
-    properties: {
-        message: { type: 'string' },
-        request_info: { type: 'object' },
-        request_body: bodySchema,
-    },
-});
-
+/**
+ * Bearer-token security requirement applied to every route in the module.
+ */
 const security = [{ bearerAuth: [] }];
 
-export const listChargingSessionsSchema = {
+/**
+ * Fastify route schema for `GET /charging-sessions`.
+ */
+export const getChargingSessionsSchema = {
     tags: ['Charging Sessions'],
     security,
     response: {
-        200: apiResponse({ type: 'array', items: chargingSessionObject }),
+        200: responseEnvelope({ type: 'array', items: chargingSessionSchema }),
     },
 };
 
-export const getChargingSessionByIdSchema = {
+/**
+ * Fastify route schema for `GET /charging-sessions/:id`.
+ */
+export const getChargingSessionSchema = {
     tags: ['Charging Sessions'],
     security,
-    params: idParam,
+    params: chargingSessionParamSchema,
     response: {
-        200: apiResponse(chargingSessionObject),
+        200: responseEnvelope(chargingSessionSchema),
     },
 };
 
-export const createChargingSessionSchema = {
+/**
+ * Fastify route schema for `POST /charging-sessions`.
+ */
+export const postChargingSessionSchema = {
     tags: ['Charging Sessions'],
     security,
-    body: requestBody({
+    body: requestEnvelope({
         type: 'object',
         required: ['charging_session_site_id', 'charging_session_charger_id', 'charging_session_connector_id'],
         properties: {
@@ -101,15 +120,24 @@ export const createChargingSessionSchema = {
         },
     }),
     response: {
-        201: apiResponse(chargingSessionObject),
+        201: responseEnvelope(chargingSessionSchema),
     },
 };
 
-export const updateChargingSessionSchema = {
+/**
+ * Fastify route schema for `PUT /charging-sessions/:id`.
+ *
+ * @remarks
+ * Billing-output fields are accepted by the schema but stripped by
+ * the service for non-super-admin callers, so a tenant admin
+ * supplying them silently has no effect — the operation succeeds
+ * but the billing fields are unchanged.
+ */
+export const putChargingSessionSchema = {
     tags: ['Charging Sessions'],
     security,
-    params: idParam,
-    body: requestBody({
+    params: chargingSessionParamSchema,
+    body: requestEnvelope({
         type: 'object',
         properties: {
             charging_session_driver_id: { type: 'integer', nullable: true },
@@ -128,15 +156,18 @@ export const updateChargingSessionSchema = {
         },
     }),
     response: {
-        200: apiResponse(chargingSessionObject),
+        200: responseEnvelope(chargingSessionSchema),
     },
 };
 
+/**
+ * Fastify route schema for `DELETE /charging-sessions/:id`.
+ */
 export const deleteChargingSessionSchema = {
     tags: ['Charging Sessions'],
     security,
-    params: idParam,
+    params: chargingSessionParamSchema,
     response: {
-        200: apiResponse({ type: 'object' }),
+        200: responseEnvelope({ type: 'object' }),
     },
 };

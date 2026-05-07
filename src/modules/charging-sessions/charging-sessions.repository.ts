@@ -1,5 +1,23 @@
+/**
+ * Database access layer for the charging-sessions module.
+ *
+ * @remarks
+ * The repository is the only place in the module that issues SQL.
+ * Reads always go through {@link JOIN_QUERY} to surface the joined
+ * display fields (`company_name`, `site_name`, `charger_name`,
+ * `connector_type`, `driver_user_id`, `tariffs_name`).
+ *
+ * The `chargers` and `connectors` joins use the full composite-key
+ * shape so the row produced by the join is unambiguously the right
+ * one even though `(charger_id, site_id)` and
+ * `(connector_id, charger_id, site_id)` are not globally unique on
+ * their own.
+ *
+ * @packageDocumentation
+ */
+
 import { BaseRepository } from '../../database/base.repository.js';
-import type { ChargingSession, CreateChargingSessionBody, UpdateChargingSessionBody } from './charging-sessions.types.js';
+import type { ChargingSession, CreateChargingSession, UpdateChargingSession } from './charging-sessions.types.js';
 
 const JOIN_QUERY = `
     SELECT
@@ -43,12 +61,21 @@ const JOIN_QUERY = `
     LEFT JOIN tariffs t ON t.tariffs_id = cs.charging_session_tariff_id
 `;
 
+/**
+ * CRUD repository for the `charging_sessions` table.
+ */
 export class ChargingSessionsRepository extends BaseRepository {
+    /**
+     * Fetch every session, ordered by primary key.
+     */
     async findAll(): Promise<ChargingSession[]> {
         const result = await this.query<ChargingSession>(`${JOIN_QUERY} ORDER BY cs.charging_session_id`);
         return result.rows;
     }
 
+    /**
+     * Fetch every session belonging to a single tenant.
+     */
     async findByCompanyId(companyId: number): Promise<ChargingSession[]> {
         const result = await this.query<ChargingSession>(
             `${JOIN_QUERY} WHERE cs.charging_session_company_id = $1 ORDER BY cs.charging_session_id`,
@@ -57,6 +84,9 @@ export class ChargingSessionsRepository extends BaseRepository {
         return result.rows;
     }
 
+    /**
+     * Fetch every session belonging to a single driver.
+     */
     async findByDriverId(driverId: number): Promise<ChargingSession[]> {
         const result = await this.query<ChargingSession>(
             `${JOIN_QUERY} WHERE cs.charging_session_driver_id = $1 ORDER BY cs.charging_session_id`,
@@ -65,6 +95,9 @@ export class ChargingSessionsRepository extends BaseRepository {
         return result.rows;
     }
 
+    /**
+     * Look up a single session by primary key.
+     */
     async findById(id: number): Promise<ChargingSession | null> {
         const result = await this.query<ChargingSession>(
             `${JOIN_QUERY} WHERE cs.charging_session_id = $1`,
@@ -73,6 +106,17 @@ export class ChargingSessionsRepository extends BaseRepository {
         return result.rows[0] ?? null;
     }
 
+    /**
+     * Resolve a Keycloak `sub` to a `driver_id`.
+     *
+     * @returns The matching `driver_id`, or `null` if the user has
+     *          no driver profile.
+     *
+     * @remarks
+     * Used by
+     * {@link ../charging-sessions.service.js | ChargingSessionsService.getDriverIdOrThrow}
+     * for the driver branch of tenant scoping.
+     */
     async findDriverIdByUserId(userId: string): Promise<number | null> {
         const result = await this.query<{ driver_id: number }>(
             'SELECT driver_id FROM drivers WHERE driver_user_id = $1',
@@ -81,7 +125,22 @@ export class ChargingSessionsRepository extends BaseRepository {
         return result.rows[0]?.driver_id ?? null;
     }
 
-    async create(companyId: number, body: CreateChargingSessionBody): Promise<ChargingSession> {
+    /**
+     * Insert a new session row.
+     *
+     * @param companyId - Effective `charging_session_company_id`.
+     *                    Resolved by the service from the caller's
+     *                    role and JWT claim.
+     * @param body - Validated {@link CreateChargingSession} payload.
+     * @returns The freshly inserted row, refetched through
+     *          {@link JOIN_QUERY}.
+     *
+     * @remarks
+     * A missing referenced row raises a Postgres foreign-key
+     * violation (`SQLSTATE 23503`); the service translates it via
+     * {@link mapDbError}.
+     */
+    async create(companyId: number, body: CreateChargingSession): Promise<ChargingSession> {
         const result = await this.query<{ charging_session_id: number }>(
             `INSERT INTO charging_sessions (
                 charging_session_company_id, charging_session_site_id,
@@ -118,7 +177,21 @@ export class ChargingSessionsRepository extends BaseRepository {
         return this.findById(result.rows[0].charging_session_id) as Promise<ChargingSession>;
     }
 
-    async update(id: number, fields: UpdateChargingSessionBody): Promise<ChargingSession | null> {
+    /**
+     * Apply a partial update to a session row.
+     *
+     * @remarks
+     * Uses `'<field>' in fields` rather than `!== undefined` for
+     * `charging_session_driver_id`, `_tariff_id`, and
+     * `_discount_id` so a `null` is treated as "set this column to
+     * NULL" (explicit unsetting) rather than "skip this column".
+     * Other fields use the standard `!== undefined` check.
+     *
+     * `updated_at` is always refreshed to `NOW()`. Index-based
+     * parameter binding keeps the dynamic SET clause safe from SQL
+     * injection.
+     */
+    async update(id: number, fields: UpdateChargingSession): Promise<ChargingSession | null> {
         const setClauses: string[] = [];
         const values: unknown[] = [];
         let idx = 1;
@@ -147,6 +220,13 @@ export class ChargingSessionsRepository extends BaseRepository {
         return this.findById(id);
     }
 
+    /**
+     * Delete a session row by primary key.
+     *
+     * @remarks
+     * No tables reference `charging_sessions` with a foreign key, so
+     * this cannot raise an FK violation.
+     */
     async delete(id: number): Promise<boolean> {
         const result = await this.query(
             'DELETE FROM charging_sessions WHERE charging_session_id = $1',
