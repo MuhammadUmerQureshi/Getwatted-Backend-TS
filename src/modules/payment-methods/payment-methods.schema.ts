@@ -1,3 +1,29 @@
+/**
+ * JSON Schema definitions for the payment-methods module.
+ *
+ * @remarks
+ * These schemas power runtime validation (Fastify + Ajv) and OpenAPI
+ * documentation (`@fastify/swagger`). Field shapes here must stay in
+ * lock-step with the TypeScript types in
+ * {@link ../payment-methods.types.js | payment-methods.types.ts};
+ * drift causes silent 500s when the service returns data that fails
+ * response validation.
+ *
+ * @packageDocumentation
+ */
+
+import { responseEnvelope, requestEnvelope } from '../../schemas/common.schema.js';
+
+/**
+ * JSON Schema mirror of {@link PaymentMethod}.
+ *
+ * @remarks
+ * Card-shape fields (`brand`, `last4`, `exp_month`, `exp_year`,
+ * `fingerprint`) are nullable because non-card Stripe payment methods
+ * leave them empty. The joined `billing_profile_user_id` and
+ * `user_company_id` are included to power tenant-scope filtering on the
+ * read paths.
+ */
 const paymentMethodObject = {
     type: 'object',
     properties: {
@@ -19,50 +45,51 @@ const paymentMethodObject = {
     },
 };
 
-const apiResponse = (dataSchema: object) => ({
-    type: 'object',
-    properties: {
-        message: { type: 'string' },
-        request_id: { type: 'string' },
-        data: dataSchema,
-    },
-});
-
+/**
+ * Schema for the `:id` URL parameter shared by single-resource routes.
+ */
 const idParam = {
     type: 'object',
     required: ['id'],
     properties: { id: { type: 'integer' } },
 };
 
-const requestBody = (bodySchema: object) => ({
-    type: 'object',
-    required: ['request_body'],
-    properties: {
-        message: { type: 'string' },
-        request_info: { type: 'object' },
-        request_body: bodySchema,
-    },
-});
-
+/**
+ * Bearer-token security requirement applied to every route in the module.
+ */
 const security = [{ bearerAuth: [] }];
 
-export const listPaymentMethodsSchema = {
+/**
+ * Fastify route schema for `GET /payment-methods`.
+ */
+export const getPaymentMethodsSchema = {
     tags: ['Payment Methods'],
     security,
-    response: { 200: apiResponse({ type: 'array', items: paymentMethodObject }) },
+    response: { 200: responseEnvelope({ type: 'array', items: paymentMethodObject }) },
 };
 
-export const getPaymentMethodByIdSchema = {
+/**
+ * Fastify route schema for `GET /payment-methods/:id`.
+ */
+export const getPaymentMethodSchema = {
     tags: ['Payment Methods'],
     security,
     params: idParam,
-    response: { 200: apiResponse(paymentMethodObject) },
+    response: { 200: responseEnvelope(paymentMethodObject) },
 };
 
-export const createPaymentMethodSchema = {
+/**
+ * Fastify route schema for `POST /payment-methods`.
+ *
+ * @remarks
+ * `payment_method_profile_id` is optional in the schema because only
+ * super_admin callers need to supply it; for everyone else the service
+ * resolves the billing profile from the caller's JWT.
+ */
+export const postPaymentMethodSchema = {
     tags: ['Payment Methods'],
     security,
-    body: requestBody({
+    body: requestEnvelope({
         type: 'object',
         required: ['payment_method_stripe_pm_id'],
         properties: {
@@ -71,25 +98,40 @@ export const createPaymentMethodSchema = {
             payment_method_is_default: { type: 'boolean' },
         },
     }),
-    response: { 201: apiResponse(paymentMethodObject) },
+    response: { 201: responseEnvelope(paymentMethodObject) },
 };
 
-export const updatePaymentMethodSchema = {
+/**
+ * Fastify route schema for `PUT /payment-methods/:id`.
+ *
+ * @remarks
+ * Only the default flag is mutable through this endpoint; Stripe-derived
+ * metadata (brand, last4, expiry, fingerprint) is refreshed by the
+ * `payment_method.updated` webhook handler.
+ */
+export const putPaymentMethodSchema = {
     tags: ['Payment Methods'],
     security,
     params: idParam,
-    body: requestBody({
+    body: requestEnvelope({
         type: 'object',
         properties: {
             payment_method_is_default: { type: 'boolean' },
         },
     }),
-    response: { 200: apiResponse(paymentMethodObject) },
+    response: { 200: responseEnvelope(paymentMethodObject) },
 };
 
+/**
+ * Fastify route schema for `DELETE /payment-methods/:id`.
+ *
+ * @remarks
+ * The local row is soft-deleted (`payment_method_deleted_at` set) and
+ * the Stripe detach is best-effort — see {@link PaymentMethodsService.delete}.
+ */
 export const deletePaymentMethodSchema = {
     tags: ['Payment Methods'],
     security,
     params: idParam,
-    response: { 200: apiResponse({ type: 'object' }) },
+    response: { 200: responseEnvelope({ type: 'object' }) },
 };
