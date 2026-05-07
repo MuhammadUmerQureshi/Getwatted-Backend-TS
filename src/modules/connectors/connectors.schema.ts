@@ -1,4 +1,28 @@
-const connectorObject = {
+/**
+ * JSON Schema definitions for the connectors module.
+ *
+ * @remarks
+ * These schemas power runtime validation (Fastify + Ajv) and OpenAPI
+ * documentation (`@fastify/swagger`). Field shapes here must stay in
+ * lock-step with the TypeScript types in
+ * {@link ../connectors.types.js | connectors.types.ts}; drift causes
+ * silent 500s when the service returns data that fails response
+ * validation.
+ *
+ * Single-resource routes use a 3-part composite
+ * `:site_id/:charger_id/:connector_id` URL because the connectors
+ * table has a 4-part composite primary key (the company portion is
+ * resolved server-side).
+ *
+ * @packageDocumentation
+ */
+
+import { responseEnvelope, requestEnvelope } from '../../schemas/common.schema.js';
+
+/**
+ * JSON Schema mirror of {@link Connector}.
+ */
+const connectorSchema = {
     type: 'object',
     properties: {
         connector_id: { type: 'integer' },
@@ -18,16 +42,10 @@ const connectorObject = {
     },
 };
 
-const apiResponse = (dataSchema: object) => ({
-    type: 'object',
-    properties: {
-        message: { type: 'string' },
-        request_id: { type: 'string' },
-        data: dataSchema,
-    },
-});
-
-const compositeParams = {
+/**
+ * Composite URL params shared by single-resource routes.
+ */
+const connectorCompositeParamSchema = {
     type: 'object',
     required: ['site_id', 'charger_id', 'connector_id'],
     properties: {
@@ -37,39 +55,41 @@ const compositeParams = {
     },
 };
 
-const requestBody = (bodySchema: object) => ({
-    type: 'object',
-    required: ['request_body'],
-    properties: {
-        message: { type: 'string' },
-        request_info: { type: 'object' },
-        request_body: bodySchema,
-    },
-});
-
+/**
+ * Bearer-token security requirement applied to every route in the module.
+ */
 const security = [{ bearerAuth: [] }];
 
-export const listConnectorsSchema = {
+/**
+ * Fastify route schema for `GET /connectors`.
+ */
+export const getConnectorsSchema = {
     tags: ['Connectors'],
     security,
     response: {
-        200: apiResponse({ type: 'array', items: connectorObject }),
+        200: responseEnvelope({ type: 'array', items: connectorSchema }),
     },
 };
 
-export const getConnectorByIdSchema = {
+/**
+ * Fastify route schema for `GET /connectors/:site_id/:charger_id/:connector_id`.
+ */
+export const getConnectorSchema = {
     tags: ['Connectors'],
     security,
-    params: compositeParams,
+    params: connectorCompositeParamSchema,
     response: {
-        200: apiResponse(connectorObject),
+        200: responseEnvelope(connectorSchema),
     },
 };
 
-export const createConnectorSchema = {
+/**
+ * Fastify route schema for `POST /connectors`.
+ */
+export const postConnectorSchema = {
     tags: ['Connectors'],
     security,
-    body: requestBody({
+    body: requestEnvelope({
         type: 'object',
         required: ['connector_id', 'connector_charger_id', 'connector_site_id'],
         properties: {
@@ -85,15 +105,18 @@ export const createConnectorSchema = {
         },
     }),
     response: {
-        201: apiResponse(connectorObject),
+        201: responseEnvelope(connectorSchema),
     },
 };
 
-export const updateConnectorSchema = {
+/**
+ * Fastify route schema for `PUT /connectors/:site_id/:charger_id/:connector_id`.
+ */
+export const putConnectorSchema = {
     tags: ['Connectors'],
     security,
-    params: compositeParams,
-    body: requestBody({
+    params: connectorCompositeParamSchema,
+    body: requestEnvelope({
         type: 'object',
         properties: {
             connector_type: { type: 'string' },
@@ -104,15 +127,18 @@ export const updateConnectorSchema = {
         },
     }),
     response: {
-        200: apiResponse(connectorObject),
+        200: responseEnvelope(connectorSchema),
     },
 };
 
+/**
+ * Fastify route schema for `DELETE /connectors/:site_id/:charger_id/:connector_id`.
+ */
 export const deleteConnectorSchema = {
     tags: ['Connectors'],
     security,
-    params: compositeParams,
+    params: connectorCompositeParamSchema,
     response: {
-        200: apiResponse({ type: 'object' }),
+        200: responseEnvelope({ type: 'object' }),
     },
 };

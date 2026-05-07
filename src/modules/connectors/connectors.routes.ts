@@ -1,3 +1,15 @@
+/**
+ * Route registration for the connectors module.
+ *
+ * @remarks
+ * Wired into the root application at the `/connectors` prefix from
+ * inside the authenticated route scope in
+ * {@link ../../main.js | main.ts}. Single-resource routes use a 3-part
+ * composite `:site_id/:charger_id/:connector_id` URL.
+ *
+ * @packageDocumentation
+ */
+
 import type { FastifyInstance } from 'fastify';
 import {
     listConnectors,
@@ -7,19 +19,22 @@ import {
     deleteConnector,
 } from './connectors.controller.js';
 import {
-    listConnectorsSchema,
-    getConnectorByIdSchema,
-    createConnectorSchema,
-    updateConnectorSchema,
+    getConnectorsSchema,
+    getConnectorSchema,
+    postConnectorSchema,
+    putConnectorSchema,
     deleteConnectorSchema,
 } from './connectors.schema.js';
 import { requirePermission } from '../../plugins/auth.plugin.js';
 
+/**
+ * Register the connectors routes on a Fastify instance.
+ */
 export async function connectorsRoutes(fastify: FastifyInstance) {
     fastify.route({
         method: 'GET',
         url: '/',
-        schema: listConnectorsSchema,
+        schema: getConnectorsSchema,
         preHandler: [requirePermission('connector:read')],
         handler: listConnectors,
     });
@@ -27,7 +42,7 @@ export async function connectorsRoutes(fastify: FastifyInstance) {
     fastify.route({
         method: 'GET',
         url: '/:site_id/:charger_id/:connector_id',
-        schema: getConnectorByIdSchema,
+        schema: getConnectorSchema,
         preHandler: [requirePermission('connector:read')],
         handler: getConnectorById,
     });
@@ -35,7 +50,7 @@ export async function connectorsRoutes(fastify: FastifyInstance) {
     fastify.route({
         method: 'POST',
         url: '/',
-        schema: createConnectorSchema,
+        schema: postConnectorSchema,
         preHandler: [requirePermission('connector:create')],
         handler: createConnector,
     });
@@ -43,7 +58,7 @@ export async function connectorsRoutes(fastify: FastifyInstance) {
     fastify.route({
         method: 'PUT',
         url: '/:site_id/:charger_id/:connector_id',
-        schema: updateConnectorSchema,
+        schema: putConnectorSchema,
         preHandler: [requirePermission('connector:update')],
         handler: updateConnector,
     });
