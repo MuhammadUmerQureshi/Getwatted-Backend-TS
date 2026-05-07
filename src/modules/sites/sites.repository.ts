@@ -1,6 +1,36 @@
-import { BaseRepository } from '../../database/base.repository.js';
-import type { Site, CreateSiteBody, UpdateSiteBody } from './sites.types.js';
+/**
+ * Database access layer for the sites module.
+ *
+ * @remarks
+ * The repository is the only place in the module that issues SQL. It
+ * exposes typed CRUD operations against the `sites` table, plus the
+ * lookup helpers needed for the manager-role read path
+ * (`findByManagerUserId`, `isManagerAssignedToSite`) and the
+ * site-group-belongs-to-company invariant (`findGroupCompanyId`).
+ *
+ * Every read goes through {@link JOIN_QUERY} so the caller transparently
+ * receives the joined `company_name` and `sites_group_name` display
+ * fields without re-issuing follow-up queries.
+ *
+ * The class extends {@link BaseRepository} which provides the underlying
+ * `query` helper bound to the request-scoped `pg.Pool`.
+ *
+ * @packageDocumentation
+ */
 
+import { BaseRepository } from '../../database/base.repository.js';
+import type { Site, CreateSite, UpdateSite } from './sites.types.js';
+
+/**
+ * Shared SELECT used by every read path in this repository.
+ *
+ * @remarks
+ * Joins `companies` and `sites_group` so the response always carries
+ * the human-readable `company_name` and `sites_group_name`. Both joins
+ * are inner joins because both foreign keys are `NOT NULL` on the
+ * `sites` schema; a missing parent row would mean the database is in an
+ * inconsistent state regardless.
+ */
 const JOIN_QUERY = `
     SELECT
         s.site_id,
@@ -28,12 +58,33 @@ const JOIN_QUERY = `
     JOIN sites_group sg ON sg.sites_group_id = s.site_group_id
 `;
 
+/**
+ * CRUD repository for the `sites` table.
+ *
+ * @remarks
+ * Repository methods return raw rows and never throw business-level
+ * errors; mapping not-found rows or unique-violation codes to HTTP
+ * errors is the responsibility of
+ * {@link ../sites.service.js | SitesService}.
+ */
 export class SitesRepository extends BaseRepository {
+    /**
+     * Fetch every site in the table, ordered by primary key.
+     *
+     * @returns All rows in the `sites` table, with the joined
+     *          `company_name` and `sites_group_name` populated.
+     */
     async findAll(): Promise<Site[]> {
         const result = await this.query<Site>(`${JOIN_QUERY} ORDER BY s.site_id`);
         return result.rows;
     }
 
+    /**
+     * Fetch every site belonging to a single company.
+     *
+     * @param companyId - Owning `site_company_id` to filter by.
+     * @returns The tenant's sites in primary-key order.
+     */
     async findByCompanyId(companyId: number): Promise<Site[]> {
         const result = await this.query<Site>(
             `${JOIN_QUERY} WHERE s.site_company_id = $1 ORDER BY s.site_id`,
@@ -42,6 +93,12 @@ export class SitesRepository extends BaseRepository {
         return result.rows;
     }
 
+    /**
+     * Look up a single site by primary key.
+     *
+     * @param id - Surrogate `site_id` to search for.
+     * @returns The matching {@link Site}, or `null` if no row exists.
+     */
     async findById(id: number): Promise<Site | null> {
         const result = await this.query<Site>(
             `${JOIN_QUERY} WHERE s.site_id = $1`,
@@ -50,6 +107,20 @@ export class SitesRepository extends BaseRepository {
         return result.rows[0] ?? null;
     }
 
+    /**
+     * Fetch every site whose group has the given user assigned as an
+     * active manager.
+     *
+     * @param managerUserId - Keycloak `sub` of the manager.
+     * @returns The sites the manager is responsible for, in
+     *          primary-key order.
+     *
+     * @remarks
+     * Used by {@link ../sites.service.js | SitesService.getAll} on the
+     * `manager` branch. The join filters on
+     * `sites_group_manager_is_active = true` so soft-deactivated
+     * assignments don't leak read access.
+     */
     async findByManagerUserId(managerUserId: string): Promise<Site[]> {
         const result = await this.query<Site>(
             `${JOIN_QUERY}
@@ -61,6 +132,21 @@ export class SitesRepository extends BaseRepository {
         return result.rows;
     }
 
+    /**
+     * Check whether a manager is assigned to a specific site via its
+     * site group.
+     *
+     * @param managerUserId - Keycloak `sub` of the manager.
+     * @param siteId - The `site_id` the manager is trying to read.
+     * @returns `true` when an active assignment exists, `false` otherwise.
+     *
+     * @remarks
+     * Used by {@link ../sites.service.js | SitesService.getById} on the
+     * `manager` branch. Like {@link SitesRepository.findByManagerUserId},
+     * the join filters on `sites_group_manager_is_active = true` so
+     * deactivated managers cannot read sites they were once assigned
+     * to.
+     */
     async isManagerAssignedToSite(managerUserId: string, siteId: number): Promise<boolean> {
         const result = await this.query<{ exists: boolean }>(
             `SELECT EXISTS (
@@ -74,6 +160,19 @@ export class SitesRepository extends BaseRepository {
         return result.rows[0]?.exists ?? false;
     }
 
+    /**
+     * Look up the owning company id of a site group.
+     *
+     * @param groupId - The `sites_group_id` to look up.
+     * @returns The group's `sites_group_company_id`, or `null` if the
+     *          group does not exist.
+     *
+     * @remarks
+     * Used by
+     * {@link ../sites.service.js | SitesService.assertGroupBelongsToCompany}
+     * to enforce the cross-table invariant that a site's group must
+     * belong to the same company as the site itself.
+     */
     async findGroupCompanyId(groupId: number): Promise<number | null> {
         const result = await this.query<{ sites_group_company_id: number }>(
             'SELECT sites_group_company_id FROM sites_group WHERE sites_group_id = $1',
@@ -82,7 +181,32 @@ export class SitesRepository extends BaseRepository {
         return result.rows[0]?.sites_group_company_id ?? null;
     }
 
-    async create(companyId: number, body: CreateSiteBody): Promise<Site> {
+    /**
+     * Insert a new row into the `sites` table.
+     *
+     * @param companyId - Owning `site_company_id`. Resolved by the
+     *                    service from the caller's role and JWT claim,
+     *                    so the value here is always the effective
+     *                    tenant — body-supplied values are not trusted.
+     * @param body - Validated {@link CreateSite} payload.
+     * @returns The freshly inserted row, refetched through
+     *          {@link JOIN_QUERY} so the joined `company_name` and
+     *          `sites_group_name` are populated.
+     *
+     * @remarks
+     * `INSERT ... RETURNING site_id` is used to retrieve the new
+     * primary key, then {@link SitesRepository.findById} is called to
+     * re-read the row through the join. This keeps the response shape
+     * identical to the read paths.
+     *
+     * Optional fields default to `null` so the column constraints
+     * accept them. Duplicate `site_name` within the same tenant raises
+     * a Postgres unique violation (`SQLSTATE 23505`); a missing
+     * `site_company_id` / `site_group_id` raises a foreign-key
+     * violation (`SQLSTATE 23503`). The service layer translates both
+     * via {@link mapDbError}.
+     */
+    async create(companyId: number, body: CreateSite): Promise<Site> {
         const result = await this.query<{ site_id: number }>(
             `INSERT INTO sites (
                 site_company_id, site_name, site_group_id, site_enabled,
@@ -112,7 +236,30 @@ export class SitesRepository extends BaseRepository {
         return this.findById(result.rows[0].site_id) as Promise<Site>;
     }
 
-    async update(id: number, fields: UpdateSiteBody): Promise<Site | null> {
+    /**
+     * Apply a partial update to a site row.
+     *
+     * @param id - Surrogate `site_id` of the row to update.
+     * @param fields - Subset of {@link UpdateSite} fields to write.
+     *                 Keys that are `undefined` are skipped, so callers
+     *                 can pass through a request body verbatim without
+     *                 stripping absent fields first.
+     * @returns The updated row refetched through {@link JOIN_QUERY},
+     *          or `null` if no row matched the supplied id.
+     *
+     * @remarks
+     * The SQL is constructed dynamically so only the supplied columns
+     * appear in the `SET` clause, avoiding overwrites with stale data.
+     * `updated_at` is always refreshed to `NOW()`. Parameter binding is
+     * still index-based (`$1`, `$2`, ...) so the query is safe from
+     * SQL injection despite the dynamic concatenation.
+     *
+     * Like {@link SitesRepository.create}, a duplicate `site_name`
+     * within the tenant raises a Postgres `23505` and a missing
+     * referenced id raises `23503`; both are translated by the service
+     * via {@link mapDbError}.
+     */
+    async update(id: number, fields: UpdateSite): Promise<Site | null> {
         const setClauses: string[] = [];
         const values: unknown[] = [];
         let idx = 1;
@@ -143,6 +290,18 @@ export class SitesRepository extends BaseRepository {
         return this.findById(id);
     }
 
+    /**
+     * Delete a site row by primary key.
+     *
+     * @param id - Surrogate `site_id` of the row to delete.
+     * @returns `true` if a row was removed, `false` if no row matched.
+     *
+     * @remarks
+     * Sites with dependent rows (e.g. chargers, charging sessions)
+     * cannot be deleted; the database raises a foreign-key violation
+     * (`SQLSTATE 23503`) which the service maps to a
+     * {@link ConflictError}.
+     */
     async delete(id: number): Promise<boolean> {
         const result = await this.query(
             'DELETE FROM sites WHERE site_id = $1',
