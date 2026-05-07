@@ -18,7 +18,8 @@ import type { Pool } from 'pg';
 import { CompaniesRepository } from './companies.repository.js';
 import type { Company, CreateCompany, UpdateCompany } from './companies.types.js';
 import type { JwtPayload } from '../../types/jwt.types.js';
-import { NotFoundError, ConflictError, ForbiddenError } from '../../errors/http-errors.js';
+import { NotFoundError, ForbiddenError } from '../../errors/http-errors.js';
+import { mapDbError } from '../../errors/db-error-mapper.js';
 import { createLogger } from '../../logger/index.js';
 
 /**
@@ -98,8 +99,8 @@ export class CompaniesService {
      * the seeded role-permission map.
      *
      * @throws {@link ConflictError} When a company with the same
-     *         `company_name` already exists (mapped from Postgres unique
-     *         violation `23505`).
+     *         `company_name` already exists. Translation handled by
+     *         {@link mapDbError} (Postgres unique violation `23505`).
      * @throws Any other database error is logged and re-thrown to bubble
      *         up to the global error handler.
      */
@@ -113,9 +114,11 @@ export class CompaniesService {
                 body.company_brand_favicon
             );
         } catch (err: unknown) {
-            if (isUniqueViolation(err)) throw new ConflictError(`Company '${body.company_name}' already exists`);
             log.error({ err }, 'Failed to create company');
-            throw err;
+            mapDbError(err, {
+                resource: 'Company',
+                conflict: { unique: `Company '${body.company_name}' already exists` },
+            });
         }
     }
 
@@ -134,7 +137,8 @@ export class CompaniesService {
      *         after the update (the second check guards against a delete
      *         racing the update).
      * @throws {@link ConflictError} When the new `company_name` collides
-     *         with an existing row (Postgres unique violation `23505`).
+     *         with an existing row. Translation handled by
+     *         {@link mapDbError} (Postgres unique violation `23505`).
      */
     async update(id: number, body: UpdateCompany, user: JwtPayload): Promise<Company> {
         this.enforceScope(id, user);
@@ -147,9 +151,11 @@ export class CompaniesService {
         try {
             updated = await this.repo.update(id, body);
         } catch (err: unknown) {
-            if (isUniqueViolation(err)) throw new ConflictError(`Company name '${body.company_name}' already exists`);
             log.error({ err }, 'Failed to update company');
-            throw err;
+            mapDbError(err, {
+                resource: 'Company',
+                conflict: { unique: `Company name '${body.company_name}' already exists` },
+            });
         }
         if (!updated) throw new NotFoundError(`Company ${id} not found`);
         return updated;
@@ -167,17 +173,20 @@ export class CompaniesService {
      *
      * @throws {@link NotFoundError} When no row matched the supplied id.
      * @throws {@link ConflictError} When dependent rows reference the
-     *         company (Postgres foreign-key violation `23503`); the
-     *         caller must remove those rows first.
+     *         company. Translation handled by {@link mapDbError}
+     *         (Postgres foreign-key violation `23503`); the caller must
+     *         remove those rows first.
      */
     async delete(id: number): Promise<void> {
         let deleted: boolean;
         try {
             deleted = await this.repo.delete(id);
         } catch (err: unknown) {
-            if (isForeignKeyViolation(err)) throw new ConflictError('Company has users and cannot be deleted');
             log.error({ err }, 'Failed to delete company');
-            throw err;
+            mapDbError(err, {
+                resource: 'Company',
+                conflict: { foreignKey: 'Company has users and cannot be deleted' },
+            });
         }
         if (!deleted) throw new NotFoundError(`Company ${id} not found`);
     }
@@ -197,26 +206,4 @@ export class CompaniesService {
         if (user.user_role === 'super_admin') return;
         if (user.company_id !== companyId) throw new ForbiddenError('Access denied to this company');
     }
-}
-
-/**
- * Detect a Postgres unique-constraint violation.
- *
- * @param err - The unknown error caught from a repository call.
- * @returns `true` when `err.code === '23505'`, the
- *          {@link https://www.postgresql.org/docs/current/errcodes-appendix.html | SQLSTATE} for unique violation.
- */
-function isUniqueViolation(err: unknown): boolean {
-    return typeof err === 'object' && err !== null && (err as { code?: string }).code === '23505';
-}
-
-/**
- * Detect a Postgres foreign-key violation.
- *
- * @param err - The unknown error caught from a repository call.
- * @returns `true` when `err.code === '23503'`, the
- *          {@link https://www.postgresql.org/docs/current/errcodes-appendix.html | SQLSTATE} for foreign-key violation.
- */
-function isForeignKeyViolation(err: unknown): boolean {
-    return typeof err === 'object' && err !== null && (err as { code?: string }).code === '23503';
 }
