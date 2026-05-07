@@ -16,7 +16,7 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { UsersService } from './users.service.js';
 import type { ApiRequest } from '../../types/api.types.js';
-import type { CreateUserBody, UpdateUserBody } from './users.types.js';
+import type { CreateUser, UpdateUser } from './users.types.js';
 
 /**
  * Handle `GET /users`.
@@ -64,7 +64,7 @@ export async function getUserById(
  *
  * @param request - Fastify request whose body is the standard
  *                  {@link ApiRequest} envelope wrapping a
- *                  {@link CreateUserBody}. Schema validation has already
+ *                  {@link CreateUser}. Schema validation has already
  *                  enforced required fields, email format, and password
  *                  length.
  * @param reply - Fastify reply used to emit the JSON response.
@@ -77,10 +77,10 @@ export async function getUserById(
  * @throws {@link ConflictError} Propagated when the email is taken.
  */
 export async function createUser(
-    request: FastifyRequest<{ Body: ApiRequest<CreateUserBody> }>,
+    request: FastifyRequest<{ Body: ApiRequest<CreateUser> }>,
     reply: FastifyReply
 ) {
-    const request_id = crypto.randomUUID();
+    const request_id = request.body.request_id ?? crypto.randomUUID();
     const service = new UsersService(request.server.db);
     const user = await service.create(request.body.request_body, request.user);
     return reply.status(201).send({ message: 'Created', request_id, data: user });
@@ -99,10 +99,10 @@ export async function createUser(
  * @throws {@link ConflictError} Propagated when a new email is taken.
  */
 export async function updateUser(
-    request: FastifyRequest<{ Params: { id: string }; Body: ApiRequest<UpdateUserBody> }>,
+    request: FastifyRequest<{ Params: { id: string }; Body: ApiRequest<UpdateUser> }>,
     reply: FastifyReply
 ) {
-    const request_id = crypto.randomUUID();
+    const request_id = request.body.request_id ?? crypto.randomUUID();
     const service = new UsersService(request.server.db);
     const user = await service.update(request.params.id, request.body.request_body, request.user);
     return reply.send({ message: 'OK', request_id, data: user });

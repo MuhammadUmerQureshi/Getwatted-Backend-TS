@@ -21,15 +21,21 @@
  * a `users` row whose role is `driver` always has a paired `drivers` row,
  * inserted/removed when a role transitions in or out of `driver`.
  *
+ * Postgres error translation is delegated to {@link mapDbError}: unique
+ * violations on `user_email` surface as 409, and FK violations against
+ * `user_role_id` / `user_company_id` surface as 404 ("the role or
+ * company you pointed at doesn't exist").
+ *
  * @packageDocumentation
  */
 
 import type { Pool } from 'pg';
 import { UsersRepository } from './users.repository.js';
 import { DriversRepository } from '../drivers/drivers.repository.js';
-import type { User, CreateUserBody, UpdateUserBody } from './users.types.js';
+import type { User, CreateUser, UpdateUser } from './users.types.js';
 import type { JwtPayload } from '../../types/jwt.types.js';
-import { NotFoundError, ConflictError, ForbiddenError } from '../../errors/http-errors.js';
+import { NotFoundError, ForbiddenError } from '../../errors/http-errors.js';
+import { mapDbError } from '../../errors/db-error-mapper.js';
 import { createLogger } from '../../logger/index.js';
 import { keycloakAdmin } from '../../keycloak/keycloak-admin.service.js';
 import type { UpdateKeycloakUserInput, KeycloakUserAttributes } from '../../keycloak/keycloak-admin.service.js';
@@ -100,7 +106,7 @@ export class UsersService {
     /**
      * Create a new user in both Keycloak and Postgres.
      *
-     * @param body - Validated {@link CreateUserBody} payload.
+     * @param body - Validated {@link CreateUser} payload.
      * @param caller - Decoded JWT payload of the authenticated user.
      * @returns The freshly inserted {@link User} with joined display fields.
      *
@@ -114,18 +120,20 @@ export class UsersService {
      *
      * If step 4 (or 5) fails, step 3 is rolled back by deleting the
      * Keycloak user. If that rollback itself fails, the failure is
-     * logged with `reconciliation_needed: true`.
+     * logged with `reconciliation_needed: true`. The Postgres error is
+     * translated by {@link mapDbError} **after** the rollback so the
+     * caller still sees the right HTTP status.
      *
      * @throws {@link NotFoundError} When `user_role_id` does not exist,
      *         or when the FK to role/company fails inside Postgres
-     *         (`SQLSTATE 23503`).
+     *         (translated via `notFound.foreignKey`).
      * @throws {@link ForbiddenError} When the body specifies the
      *         `super_admin` role, or when a non-`super_admin` caller
      *         targets a different company.
      * @throws {@link ConflictError} When the email is already taken
-     *         (`SQLSTATE 23505`).
+     *         (translated via `conflict.unique`).
      */
-    async create(body: CreateUserBody, caller: JwtPayload): Promise<User> {
+    async create(body: CreateUser, caller: JwtPayload): Promise<User> {
         const roleName = await this.repo.findRoleNameById(body.user_role_id);
         if (!roleName) throw new NotFoundError('Role not found');
 
@@ -178,10 +186,12 @@ export class UsersService {
                 );
             }
 
-            if (isUniqueViolation(err)) throw new ConflictError('User with this email already exists');
-            if (isForeignKeyViolation(err)) throw new NotFoundError('Role or company not found');
             log.error({ err }, 'Failed to create user');
-            throw err;
+            mapDbError(err, {
+                resource: 'User',
+                conflict: { unique: 'User with this email already exists' },
+                notFound: { foreignKey: 'Role or company not found' },
+            });
         }
     }
 
@@ -189,7 +199,7 @@ export class UsersService {
      * Apply a partial update to an existing user across Keycloak and Postgres.
      *
      * @param id - UUID of the user to update.
-     * @param body - Subset of {@link UpdateUserBody} fields to write.
+     * @param body - Subset of {@link UpdateUser} fields to write.
      * @param caller - Decoded JWT payload of the authenticated user.
      * @returns The updated {@link User} row, or — when nothing meaningful
      *          remains in `body` after stripping restricted fields — the
@@ -210,17 +220,19 @@ export class UsersService {
      * If step 5 (or 6) fails, the Keycloak update from step 4 is
      * reverted using a snapshot of the original Keycloak fields. When
      * that revert itself fails, the failure is logged with
-     * `reconciliation_needed: true`.
+     * `reconciliation_needed: true`. The Postgres error is translated
+     * by {@link mapDbError} **after** the revert.
      *
      * @throws {@link NotFoundError} When the user id does not exist, or
      *         when a referenced role does not exist, or when the
-     *         Postgres FK violation surfaces (`SQLSTATE 23503`).
+     *         Postgres FK violation surfaces (translated via
+     *         `notFound.foreignKey`).
      * @throws {@link ForbiddenError} When the caller is not `super_admin`
      *         and the target user is in a different company.
      * @throws {@link ConflictError} When the new email collides with an
-     *         existing user (`SQLSTATE 23505`).
+     *         existing user (translated via `conflict.unique`).
      */
-    async update(id: string, body: UpdateUserBody, caller: JwtPayload): Promise<User> {
+    async update(id: string, body: UpdateUser, caller: JwtPayload): Promise<User> {
         const existing = await this.repo.findById(id);
         if (!existing) throw new NotFoundError(`User ${id} not found`);
         this.enforceScope(existing, caller);
@@ -303,10 +315,12 @@ export class UsersService {
                 }
             }
 
-            if (isUniqueViolation(err)) throw new ConflictError('User with this email already exists');
-            if (isForeignKeyViolation(err)) throw new NotFoundError('Role or company not found');
             log.error({ err }, 'Failed to update user');
-            throw err;
+            mapDbError(err, {
+                resource: 'User',
+                conflict: { unique: 'User with this email already exists' },
+                notFound: { foreignKey: 'Role or company not found' },
+            });
         }
     }
 
@@ -394,24 +408,4 @@ export class UsersService {
         if (enabled === null) throw new NotFoundError(`Company ${companyId} not found`);
         if (!enabled) throw new ForbiddenError(`Company ${companyId} is disabled`);
     }
-}
-
-/**
- * Detect a Postgres unique-constraint violation.
- *
- * @param err - The unknown error caught from a repository call.
- * @returns `true` when `err.code === '23505'`.
- */
-function isUniqueViolation(err: unknown): boolean {
-    return typeof err === 'object' && err !== null && (err as { code?: string }).code === '23505';
-}
-
-/**
- * Detect a Postgres foreign-key violation.
- *
- * @param err - The unknown error caught from a repository call.
- * @returns `true` when `err.code === '23503'`.
- */
-function isForeignKeyViolation(err: unknown): boolean {
-    return typeof err === 'object' && err !== null && (err as { code?: string }).code === '23503';
 }

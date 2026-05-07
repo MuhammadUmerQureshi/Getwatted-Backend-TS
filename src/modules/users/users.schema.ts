@@ -21,6 +21,8 @@
  * @packageDocumentation
  */
 
+import { responseEnvelope, requestEnvelope } from '../../schemas/common.schema.js';
+
 /**
  * JSON Schema mirror of {@link User}.
  *
@@ -46,21 +48,6 @@ const userObject = {
 };
 
 /**
- * Wrap a payload schema in the service's standard response envelope.
- *
- * @param dataSchema - JSON Schema describing the `data` field of the response.
- * @returns A JSON Schema object with `message`, `request_id`, and `data` properties.
- */
-const apiResponse = (dataSchema: object) => ({
-    type: 'object',
-    properties: {
-        message: { type: 'string' },
-        request_id: { type: 'string' },
-        data: dataSchema,
-    },
-});
-
-/**
  * Schema for the `:id` URL parameter shared by single-resource routes.
  *
  * @remarks
@@ -72,22 +59,6 @@ const idParam = {
     required: ['id'],
     properties: { id: { type: 'string' } },
 };
-
-/**
- * Wrap a body payload in the service's standard request envelope.
- *
- * @param bodySchema - JSON Schema describing the `request_body` field.
- * @returns A JSON Schema object expecting `{ message?, request_info?, request_body }`.
- */
-const requestBody = (bodySchema: object) => ({
-    type: 'object',
-    required: ['request_body'],
-    properties: {
-        message: { type: 'string' },
-        request_info: { type: 'object' },
-        request_body: bodySchema,
-    },
-});
 
 /**
  * Bearer-token security requirement applied to every route in the module.
@@ -102,23 +73,23 @@ const security = [{ bearerAuth: [] }];
  * filters the array down to the caller's tenant unless they are
  * `super_admin`.
  */
-export const listUsersSchema = {
+export const getUsersSchema = {
     tags: ['Users'],
     security,
     response: {
-        200: apiResponse({ type: 'array', items: userObject }),
+        200: responseEnvelope({ type: 'array', items: userObject }),
     },
 };
 
 /**
  * Fastify route schema for `GET /users/:id`.
  */
-export const getUserByIdSchema = {
+export const getUserSchema = {
     tags: ['Users'],
     security,
     params: idParam,
     response: {
-        200: apiResponse(userObject),
+        200: responseEnvelope(userObject),
     },
 };
 
@@ -137,10 +108,10 @@ export const getUserByIdSchema = {
  *
  * Profile fields (`first_name`, `last_name`, `phone`) are optional.
  */
-export const createUserSchema = {
+export const postUserSchema = {
     tags: ['Users'],
     security,
-    body: requestBody({
+    body: requestEnvelope({
         type: 'object',
         required: ['user_role_id', 'user_email', 'password', 'user_company_id'],
         properties: {
@@ -154,7 +125,7 @@ export const createUserSchema = {
         },
     }),
     response: {
-        201: apiResponse(userObject),
+        201: responseEnvelope(userObject),
     },
 };
 
@@ -165,17 +136,17 @@ export const createUserSchema = {
  * Every field is optional — a partial update only writes the columns
  * present in the body. Note that `user_role_id` and `user_company_id`
  * are accepted by the schema but silently stripped by the service for
- * non-`super_admin` callers (see {@link UpdateUserBody}).
+ * non-`super_admin` callers (see {@link UpdateUser}).
  *
  * `user_email` is **not** validated as an email format here so partial
  * updates that don't touch the field are not constrained — but the
  * underlying Keycloak update will reject malformed emails downstream.
  */
-export const updateUserSchema = {
+export const putUserSchema = {
     tags: ['Users'],
     security,
     params: idParam,
-    body: requestBody({
+    body: requestEnvelope({
         type: 'object',
         properties: {
             user_role_id: { type: 'integer' },
@@ -187,7 +158,7 @@ export const updateUserSchema = {
         },
     }),
     response: {
-        200: apiResponse(userObject),
+        200: responseEnvelope(userObject),
     },
 };
 
@@ -204,6 +175,6 @@ export const deleteUserSchema = {
     security,
     params: idParam,
     response: {
-        200: apiResponse({ type: 'object' }),
+        200: responseEnvelope({ type: 'object' }),
     },
 };

@@ -15,7 +15,7 @@
  */
 
 import { BaseRepository } from '../../database/base.repository.js';
-import type { User, UpdateUserBody } from './users.types.js';
+import type { User, UpdateUser } from './users.types.js';
 
 /**
  * Shared SELECT used by every read path.
@@ -129,7 +129,7 @@ export class UsersRepository extends BaseRepository {
      * Apply a partial update to a user row.
      *
      * @param id - UUID of the user to update.
-     * @param fields - Subset of {@link UpdateUserBody} fields to write.
+     * @param fields - Subset of {@link UpdateUser} fields to write.
      *                 Keys that are `undefined` are skipped.
      * @returns The updated row (re-fetched with joins), or `null` if no
      *          row matched the supplied id.
@@ -144,7 +144,7 @@ export class UsersRepository extends BaseRepository {
      * `findById` to return the row with joined display fields rather than
      * a raw `RETURNING *`.
      */
-    async update(id: string, fields: UpdateUserBody): Promise<User | null> {
+    async update(id: string, fields: UpdateUser): Promise<User | null> {
         const setClauses: string[] = [];
         const values: unknown[] = [];
         let idx = 1;

@@ -24,10 +24,10 @@ import {
     deleteUser,
 } from './users.controller.js';
 import {
-    listUsersSchema,
-    getUserByIdSchema,
-    createUserSchema,
-    updateUserSchema,
+    getUsersSchema,
+    getUserSchema,
+    postUserSchema,
+    putUserSchema,
     deleteUserSchema,
 } from './users.schema.js';
 import { requirePermission } from '../../plugins/auth.plugin.js';
@@ -42,13 +42,13 @@ import { requirePermission } from '../../plugins/auth.plugin.js';
  * @remarks
  * Endpoint summary:
  *
- * | Method   | Path     | Permission     | Handler              | Schema                  |
- * | -------- | -------- | -------------- | -------------------- | ----------------------- |
- * | `GET`    | `/`      | `user:read`    | {@link listUsers}    | {@link listUsersSchema}     |
- * | `GET`    | `/:id`   | `user:read`    | {@link getUserById}  | {@link getUserByIdSchema}   |
- * | `POST`   | `/`      | `user:create`  | {@link createUser}   | {@link createUserSchema}    |
- * | `PUT`    | `/:id`   | `user:update`  | {@link updateUser}   | {@link updateUserSchema}    |
- * | `DELETE` | `/:id`   | `user:delete`  | {@link deleteUser}   | {@link deleteUserSchema}    |
+ * | Method   | Path     | Permission     | Handler              | Schema                 |
+ * | -------- | -------- | -------------- | -------------------- | ---------------------- |
+ * | `GET`    | `/`      | `user:read`    | {@link listUsers}    | {@link getUsersSchema} |
+ * | `GET`    | `/:id`   | `user:read`    | {@link getUserById}  | {@link getUserSchema}  |
+ * | `POST`   | `/`      | `user:create`  | {@link createUser}   | {@link postUserSchema} |
+ * | `PUT`    | `/:id`   | `user:update`  | {@link updateUser}   | {@link putUserSchema}  |
+ * | `DELETE` | `/:id`   | `user:delete`  | {@link deleteUser}   | {@link deleteUserSchema} |
  *
  * @example
  * ```ts
@@ -59,7 +59,7 @@ export async function usersRoutes(fastify: FastifyInstance) {
     fastify.route({
         method: 'GET',
         url: '/',
-        schema: listUsersSchema,
+        schema: getUsersSchema,
         preHandler: [requirePermission('user:read')],
         handler: listUsers,
     });
@@ -67,7 +67,7 @@ export async function usersRoutes(fastify: FastifyInstance) {
     fastify.route({
         method: 'GET',
         url: '/:id',
-        schema: getUserByIdSchema,
+        schema: getUserSchema,
         preHandler: [requirePermission('user:read')],
         handler: getUserById,
     });
@@ -75,7 +75,7 @@ export async function usersRoutes(fastify: FastifyInstance) {
     fastify.route({
         method: 'POST',
         url: '/',
-        schema: createUserSchema,
+        schema: postUserSchema,
         preHandler: [requirePermission('user:create')],
         handler: createUser,
     });
@@ -83,7 +83,7 @@ export async function usersRoutes(fastify: FastifyInstance) {
     fastify.route({
         method: 'PUT',
         url: '/:id',
-        schema: updateUserSchema,
+        schema: putUserSchema,
         preHandler: [requirePermission('user:update')],
         handler: updateUser,
     });

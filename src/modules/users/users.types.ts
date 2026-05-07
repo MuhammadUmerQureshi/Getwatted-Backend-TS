@@ -75,7 +75,7 @@ export interface User {
  * users, and {@link UsersService.create} forbids that role from this
  * endpoint.
  */
-export interface CreateUserBody {
+export interface CreateUser {
     /** Foreign key into `user_roles`. Cannot reference the `super_admin` role. */
     user_role_id: number;
 
@@ -111,7 +111,7 @@ export interface CreateUserBody {
  * from the body before applying the update. This prevents tenants from
  * laterally moving users between companies or escalating their own role.
  */
-export interface UpdateUserBody {
+export interface UpdateUser {
     /** Reassign the user to a different role (super_admin only). */
     user_role_id?: number;
 
