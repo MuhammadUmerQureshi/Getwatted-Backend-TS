@@ -1,3 +1,32 @@
+/**
+ * Route registration for the Stripe webhook receiver.
+ *
+ * @remarks
+ * Wired into the root application at the `/webhooks` prefix from
+ * outside the authenticated route scope in
+ * {@link ../../main.js | main.ts}. The endpoint authenticates by
+ * verifying Stripe's HMAC signature against the raw request body; it
+ * does not require a bearer token.
+ *
+ * **Structure differs from the CRUD modules** because the route
+ * validates Stripe signatures rather than client request bodies, and
+ * the response shapes are Stripe-defined (`{ received: true }` and
+ * `{ error: ... }`) rather than the project's `{ message, request_id,
+ * data }` envelope. As a result this module has no schema file, no
+ * tenant scoping (the caller is Stripe, not a project user), and no
+ * permissions check.
+ *
+ * **Idempotency**: every event is recorded once in
+ * `stripe_webhook_events` keyed by `stripe_event_id`. A duplicate
+ * delivery hits the unique constraint and is acknowledged with
+ * `{ received: true }` without re-running the handler. The unique
+ * violation here is **expected control flow**, not an error — that's
+ * why we test the SQLSTATE inline rather than calling
+ * {@link mapDbError}, which would translate it into a 409 response.
+ *
+ * @packageDocumentation
+ */
+
 import type { FastifyInstance } from 'fastify';
 import type { PoolClient } from 'pg';
 import type Stripe from 'stripe';
@@ -7,12 +36,42 @@ import { pool } from '../../database/pool.js';
 import { PaymentsRepository } from '../payments/payments.repository.js';
 import { PaymentMethodsRepository } from '../payment-methods/payment-methods.repository.js';
 import { BillingProfilesRepository } from '../billing-profiles/billing-profiles.repository.js';
+import { isPgError } from '../../errors/db-error-mapper.js';
 import { createLogger } from '../../logger/index.js';
 
+/**
+ * Module-scoped logger.
+ */
 const log = createLogger('stripe-webhook');
 
+/**
+ * Postgres SQLSTATE for unique-constraint violation. Used to detect a
+ * duplicate webhook delivery (the second insert into
+ * `stripe_webhook_events` collides with the first event's primary
+ * key).
+ */
+const PG_UNIQUE_VIOLATION = '23505';
+
+/**
+ * Register the Stripe webhook route on a Fastify instance.
+ *
+ * @remarks
+ * Installs a Buffer content-type parser for `application/json` so the
+ * raw request body is preserved for HMAC signature verification — the
+ * default JSON parser would have already produced an object,
+ * destroying the bytes Stripe signed.
+ *
+ * Each delivery is processed inside a single Postgres transaction:
+ *
+ * 1. Insert the event into `stripe_webhook_events`. If it collides on
+ *    the primary key, ack and return — the event was already processed.
+ * 2. Dispatch to the handler for the event type (see {@link dispatch}).
+ * 3. Mark the row as processed and increment the attempts counter.
+ * 4. On any thrown error, roll back, then write the error string and
+ *    bump attempts in a separate (best-effort) update so Stripe
+ *    retries can see the attempt count.
+ */
 export async function stripeWebhookRoutes(fastify: FastifyInstance) {
-    // Stripe signature verification requires the raw, unparsed request body.
     fastify.addContentTypeParser('application/json', { parseAs: 'buffer' }, (_req, body, done) => {
         done(null, body);
     });
@@ -35,7 +94,6 @@ export async function stripeWebhookRoutes(fastify: FastifyInstance) {
             return reply.status(400).send({ error: 'Webhook signature verification failed' });
         }
 
-        // ── Idempotency: acquire a client and try to INSERT the event record ──
         const client = await pool.connect();
         try {
             await client.query('BEGIN');
@@ -48,8 +106,7 @@ export async function stripeWebhookRoutes(fastify: FastifyInstance) {
                     [event.id, event.type, event.api_version ?? null, event.livemode, JSON.stringify(event)]
                 );
             } catch (insertErr: unknown) {
-                // 23505 = unique_violation → event already processed
-                if (isPgError(insertErr) && insertErr.code === '23505') {
+                if (isPgError(insertErr) && insertErr.code === PG_UNIQUE_VIOLATION) {
                     await client.query('ROLLBACK');
                     log.info({ eventId: event.id }, 'Duplicate webhook event — skipping');
                     return reply.send({ received: true });
@@ -57,10 +114,8 @@ export async function stripeWebhookRoutes(fastify: FastifyInstance) {
                 throw insertErr;
             }
 
-            // ── Dispatch ──────────────────────────────────────────────────────
             await dispatch(event, client);
 
-            // Mark as processed
             await client.query(
                 `UPDATE stripe_webhook_events
                  SET stripe_event_processed_at = NOW(),
@@ -75,7 +130,6 @@ export async function stripeWebhookRoutes(fastify: FastifyInstance) {
             await client.query('ROLLBACK');
             log.error({ err, eventId: event.id, eventType: event.type }, 'Failed to process Stripe webhook event');
 
-            // Record the error in a separate transaction so Stripe retries can see the attempt count
             try {
                 await client.query(
                     `UPDATE stripe_webhook_events
@@ -96,6 +150,33 @@ export async function stripeWebhookRoutes(fastify: FastifyInstance) {
     });
 }
 
+/**
+ * Apply a verified Stripe event to the Postgres replica.
+ *
+ * @param event - The decoded Stripe event from
+ *                {@link Stripe.Webhooks.constructEvent}.
+ * @param client - The transactional client owning the
+ *                 `stripe_webhook_events` insert. Every repository
+ *                 used here is bound to this client so the dispatch
+ *                 commits atomically with the event record.
+ *
+ * @remarks
+ * Handled event types:
+ *
+ * - `payment_intent.succeeded` — sets the payment row to `succeeded`,
+ *   captures `latest_charge` and the receipt URL, stamps `charged_at`.
+ * - `payment_intent.payment_failed` — copies Stripe's `last_payment_error`
+ *   into the failure code/message columns and propagates `next_action`.
+ * - `payment_intent.canceled` — sets status to `canceled`.
+ * - `payment_intent.processing` — sets status to `processing`.
+ * - `payment_intent.requires_action` — sets status to `requires_action`
+ *   and records the next-action type for the client.
+ * - `payment_method.detached` — soft-deletes the local PM row by Stripe id.
+ * - `customer.deleted` — soft-deletes the matching billing profile.
+ *
+ * Any other event type is logged and stored in `stripe_webhook_events`
+ * for audit but triggers no state change.
+ */
 async function dispatch(event: Stripe.Event, client: PoolClient): Promise<void> {
     const paymentsRepo = new PaymentsRepository(client);
     const pmRepo = new PaymentMethodsRepository(client);
@@ -163,7 +244,6 @@ async function dispatch(event: Stripe.Event, client: PoolClient): Promise<void> 
 
         case 'customer.deleted': {
             const customer = event.data.object as Stripe.Customer;
-            // Find the billing profile by Stripe customer id and soft-delete it
             const result = await client.query<{ billing_profile_id: number }>(
                 `SELECT billing_profile_id FROM billing_profiles WHERE billing_profile_stripe_cus_id = $1`,
                 [customer.id]
@@ -175,12 +255,6 @@ async function dispatch(event: Stripe.Event, client: PoolClient): Promise<void> 
         }
 
         default:
-            // All unhandled events (including charge.dispute.*, charge.refunded, etc.)
-            // are stored in stripe_webhook_events for audit but trigger no state changes.
             log.info({ type: event.type }, 'Unhandled Stripe webhook event — stored for audit');
     }
-}
-
-function isPgError(err: unknown): err is { code: string } {
-    return typeof err === 'object' && err !== null && 'code' in err;
 }
