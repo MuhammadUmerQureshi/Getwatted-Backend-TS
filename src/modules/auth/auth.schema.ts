@@ -13,15 +13,22 @@
  * {@link ../auth.types.js | auth.types.ts}; drift between the two causes
  * silent 500s when the service returns data that fails response validation.
  *
+ * The login body is **not** wrapped in the standard `request_body`
+ * envelope used elsewhere — it is the OAuth2 Resource Owner Password
+ * Credentials grant body, and the flat shape is what the upstream
+ * Keycloak endpoint expects callers to mirror.
+ *
  * @packageDocumentation
  */
+
+import { responseEnvelope } from '../../schemas/common.schema.js';
 
 /**
  * Shape of the OAuth2 token payload returned by the identity provider.
  *
  * @remarks
  * Mirrors {@link TokenResponse}. Used as the `data` wrapper inside the
- * standard API response envelope produced by {@link apiResponse}.
+ * standard API response envelope produced by {@link responseEnvelope}.
  */
 const tokenObject = {
     type: 'object',
@@ -35,37 +42,16 @@ const tokenObject = {
 };
 
 /**
- * Wrap a payload schema in the service's standard response envelope.
- *
- * @param dataSchema - JSON Schema describing the `data` field of the response.
- * @returns A JSON Schema object with `message`, `request_id`, and `data` properties.
- *
- * @example
- * ```ts
- * response: {
- *     200: apiResponse(tokenObject),
- * }
- * ```
- */
-const apiResponse = (dataSchema: object) => ({
-    type: 'object',
-    properties: {
-        message: { type: 'string' },
-        request_id: { type: 'string' },
-        data: dataSchema,
-    },
-});
-
-/**
  * Fastify route schema for `POST /auth/login`.
  *
  * @remarks
- * - `body` — requires a valid email and a non-empty password.
+ * - `body` — requires a valid email and a non-empty password (flat
+ *   shape, not the project's standard request envelope).
  * - `response.200` — standard envelope containing a {@link TokenResponse}.
  *
  * Tagged `Auth` so Swagger UI groups it under the Authentication section.
  */
-export const loginSchema = {
+export const postLoginSchema = {
     tags: ['Auth'],
     body: {
         type: 'object',
@@ -76,6 +62,6 @@ export const loginSchema = {
         },
     },
     response: {
-        200: apiResponse(tokenObject),
+        200: responseEnvelope(tokenObject),
     },
 };

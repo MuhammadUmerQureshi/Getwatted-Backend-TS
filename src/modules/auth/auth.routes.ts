@@ -12,7 +12,7 @@
 
 import type { FastifyInstance } from 'fastify';
 import { loginHandler } from './auth.controller.js';
-import { loginSchema } from './auth.schema.js';
+import { postLoginSchema } from './auth.schema.js';
 
 /**
  * Register the authentication routes on a Fastify instance.
@@ -24,9 +24,9 @@ import { loginSchema } from './auth.schema.js';
  * @remarks
  * Currently exposes a single endpoint:
  *
- * | Method | Path     | Handler                 | Schema                |
- * | ------ | -------- | ----------------------- | --------------------- |
- * | `POST` | `/login` | {@link loginHandler}    | {@link loginSchema}   |
+ * | Method | Path     | Handler                 | Schema                    |
+ * | ------ | -------- | ----------------------- | ------------------------- |
+ * | `POST` | `/login` | {@link loginHandler}    | {@link postLoginSchema}   |
  *
  * @example
  * ```ts
@@ -37,7 +37,7 @@ export async function authRoutes(fastify: FastifyInstance) {
     fastify.route({
         method: 'POST',
         url: '/login',
-        schema: loginSchema,
+        schema: postLoginSchema,
         handler: loginHandler,
     });
 }

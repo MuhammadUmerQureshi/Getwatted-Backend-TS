@@ -7,6 +7,14 @@
  * module so that retry, logging, and error-mapping policies live in one
  * place.
  *
+ * **Differs from the standard CRUD-module template**:
+ *
+ * - No tenant scoping: `/auth/login` is the identity exchange — there
+ *   is no authenticated tenant to scope against until the token is
+ *   issued.
+ * - No `mapDbError`: the module talks to Keycloak via HTTP, not
+ *   Postgres, so there are no SQLSTATE codes to translate.
+ *
  * @packageDocumentation
  */
 
