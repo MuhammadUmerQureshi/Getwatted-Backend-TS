@@ -1,3 +1,14 @@
+/**
+ * Route registration for the payments module.
+ *
+ * @remarks
+ * Wired into the root application at the `/payments` prefix from
+ * inside the authenticated route scope in
+ * {@link ../../main.js | main.ts}.
+ *
+ * @packageDocumentation
+ */
+
 import type { FastifyInstance } from 'fastify';
 import {
     listPayments,
@@ -7,19 +18,22 @@ import {
     deletePayment,
 } from './payments.controller.js';
 import {
-    listPaymentsSchema,
-    getPaymentByIdSchema,
-    createPaymentSchema,
-    updatePaymentSchema,
+    getPaymentsSchema,
+    getPaymentSchema,
+    postPaymentSchema,
+    putPaymentSchema,
     deletePaymentSchema,
 } from './payments.schema.js';
 import { requirePermission } from '../../plugins/auth.plugin.js';
 
+/**
+ * Register the payments routes on a Fastify instance.
+ */
 export async function paymentsRoutes(fastify: FastifyInstance) {
     fastify.route({
         method: 'GET',
         url: '/',
-        schema: listPaymentsSchema,
+        schema: getPaymentsSchema,
         preHandler: [requirePermission('payment:read')],
         handler: listPayments,
     });
@@ -27,7 +41,7 @@ export async function paymentsRoutes(fastify: FastifyInstance) {
     fastify.route({
         method: 'GET',
         url: '/:id',
-        schema: getPaymentByIdSchema,
+        schema: getPaymentSchema,
         preHandler: [requirePermission('payment:read')],
         handler: getPaymentById,
     });
@@ -35,7 +49,7 @@ export async function paymentsRoutes(fastify: FastifyInstance) {
     fastify.route({
         method: 'POST',
         url: '/',
-        schema: createPaymentSchema,
+        schema: postPaymentSchema,
         preHandler: [requirePermission('payment:create')],
         handler: createPayment,
     });
@@ -43,7 +57,7 @@ export async function paymentsRoutes(fastify: FastifyInstance) {
     fastify.route({
         method: 'PUT',
         url: '/:id',
-        schema: updatePaymentSchema,
+        schema: putPaymentSchema,
         preHandler: [requirePermission('payment:update')],
         handler: updatePayment,
     });

@@ -1,3 +1,27 @@
+/**
+ * JSON Schema definitions for the payments module.
+ *
+ * @remarks
+ * These schemas power runtime validation (Fastify + Ajv) and OpenAPI
+ * documentation (`@fastify/swagger`). Field shapes here must stay in
+ * lock-step with the TypeScript types in
+ * {@link ../payments.types.js | payments.types.ts}; drift causes silent
+ * 500s when the service returns data that fails response validation.
+ *
+ * @packageDocumentation
+ */
+
+import { responseEnvelope, requestEnvelope } from '../../schemas/common.schema.js';
+
+/**
+ * JSON Schema mirror of {@link Payment}.
+ *
+ * @remarks
+ * `payment_amount_minor` is a string because Postgres `BIGINT` arrives
+ * as a string from `node-postgres`. The joined display fields
+ * (`company_name`, `site_name`, `driver_user_id`) come from the
+ * repository's JOIN.
+ */
 const paymentObject = {
     type: 'object',
     properties: {
@@ -28,55 +52,55 @@ const paymentObject = {
     },
 };
 
-const apiResponse = (dataSchema: object) => ({
-    type: 'object',
-    properties: {
-        message: { type: 'string' },
-        request_id: { type: 'string' },
-        data: dataSchema,
-    },
-});
-
+/**
+ * Schema for the `:id` URL parameter shared by single-resource routes.
+ */
 const idParam = {
     type: 'object',
     required: ['id'],
     properties: { id: { type: 'integer' } },
 };
 
-const requestBody = (bodySchema: object) => ({
-    type: 'object',
-    required: ['request_body'],
-    properties: {
-        message: { type: 'string' },
-        request_info: { type: 'object' },
-        request_body: bodySchema,
-    },
-});
-
 const paymentStatusEnum = [
     'requires_payment_method', 'requires_confirmation', 'requires_action',
     'processing', 'requires_capture', 'canceled', 'succeeded', 'failed',
 ];
 
+/**
+ * Bearer-token security requirement applied to every route in the module.
+ */
 const security = [{ bearerAuth: [] }];
 
-export const listPaymentsSchema = {
+/**
+ * Fastify route schema for `GET /payments`.
+ */
+export const getPaymentsSchema = {
     tags: ['Payments'],
     security,
-    response: { 200: apiResponse({ type: 'array', items: paymentObject }) },
+    response: { 200: responseEnvelope({ type: 'array', items: paymentObject }) },
 };
 
-export const getPaymentByIdSchema = {
+/**
+ * Fastify route schema for `GET /payments/:id`.
+ */
+export const getPaymentSchema = {
     tags: ['Payments'],
     security,
     params: idParam,
-    response: { 200: apiResponse(paymentObject) },
+    response: { 200: responseEnvelope(paymentObject) },
 };
 
-export const createPaymentSchema = {
+/**
+ * Fastify route schema for `POST /payments`.
+ *
+ * @remarks
+ * `payment_amount` is supplied in major units; the service converts to
+ * minor units (cents) before sending to Stripe.
+ */
+export const postPaymentSchema = {
     tags: ['Payments'],
     security,
-    body: requestBody({
+    body: requestEnvelope({
         type: 'object',
         required: ['payment_driver_id', 'payment_site_id', 'payment_charger_id', 'payment_method_id', 'payment_amount'],
         properties: {
@@ -90,14 +114,21 @@ export const createPaymentSchema = {
             payment_currency: { type: 'string', minLength: 3, maxLength: 3 },
         },
     }),
-    response: { 201: apiResponse(paymentObject) },
+    response: { 201: responseEnvelope(paymentObject) },
 };
 
-export const updatePaymentSchema = {
+/**
+ * Fastify route schema for `PUT /payments/:id`.
+ *
+ * @remarks
+ * Most of these fields are normally written by the Stripe webhook
+ * handler; this endpoint exists for manual support corrections.
+ */
+export const putPaymentSchema = {
     tags: ['Payments'],
     security,
     params: idParam,
-    body: requestBody({
+    body: requestEnvelope({
         type: 'object',
         properties: {
             payment_status: { type: 'string', enum: paymentStatusEnum },
@@ -110,12 +141,15 @@ export const updatePaymentSchema = {
             payment_charged_at: { type: 'string' },
         },
     }),
-    response: { 200: apiResponse(paymentObject) },
+    response: { 200: responseEnvelope(paymentObject) },
 };
 
+/**
+ * Fastify route schema for `DELETE /payments/:id`.
+ */
 export const deletePaymentSchema = {
     tags: ['Payments'],
     security,
     params: idParam,
-    response: { 200: apiResponse({ type: 'object' }) },
+    response: { 200: responseEnvelope({ type: 'object' }) },
 };

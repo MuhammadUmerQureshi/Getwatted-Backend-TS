@@ -1,27 +1,76 @@
+/**
+ * Service layer for the payments module.
+ *
+ * @remarks
+ * Owns the business logic for the payment resource: tenant scoping,
+ * the deterministic idempotency-key strategy that prevents
+ * double-charges on retry, the placeholder-row + Stripe-confirm flow,
+ * and translating Postgres error codes into the project's domain
+ * error hierarchy via {@link mapDbError}.
+ *
+ * The charge flow:
+ *
+ * 1. Resolve the company (super_admin override or JWT).
+ * 2. Mint a deterministic idempotency key. For session charges it is
+ *    `session:<id>` so retries collide; for manual charges it includes
+ *    a timestamp so retries do not.
+ * 3. Short-circuit if a row with this idempotency key (or session id)
+ *    already exists.
+ * 4. Resolve the driver's billing profile and verify the supplied
+ *    payment method belongs to the same Keycloak user.
+ * 5. Insert a placeholder row with status `requires_confirmation` so
+ *    the row exists if the API crashes mid-charge.
+ * 6. Call `stripe.paymentIntents.create` with `confirm: true,
+ *    off_session: true`. Whatever Stripe returns (success or typed
+ *    error) is recorded into the row.
+ *
+ * @packageDocumentation
+ */
+
 import type { Pool } from 'pg';
 import { PaymentsRepository } from './payments.repository.js';
 import { PaymentMethodsRepository } from '../payment-methods/payment-methods.repository.js';
 import { BillingProfilesRepository } from '../billing-profiles/billing-profiles.repository.js';
-import type { Payment, CreatePaymentBody, UpdatePaymentBody } from './payments.types.js';
+import type { Payment, CreatePayment, UpdatePayment } from './payments.types.js';
 import type { JwtPayload } from '../../types/jwt.types.js';
 import { NotFoundError, ConflictError, ForbiddenError, BadRequestError } from '../../errors/http-errors.js';
+import { mapDbError, isPgError } from '../../errors/db-error-mapper.js';
 import { createLogger } from '../../logger/index.js';
 import { stripe } from '../../lib/stripe.js';
 import type Stripe from 'stripe';
 
+/**
+ * Module-scoped logger.
+ */
 const log = createLogger('payments.service');
 
+/**
+ * Business logic for the payment resource.
+ */
 export class PaymentsService {
     private readonly repo: PaymentsRepository;
     private readonly pmRepo: PaymentMethodsRepository;
     private readonly profileRepo: BillingProfilesRepository;
 
+    /**
+     * @param pool - Request-scoped Postgres pool, normally `request.server.db`.
+     */
     constructor(pool: Pool) {
         this.repo = new PaymentsRepository(pool);
         this.pmRepo = new PaymentMethodsRepository(pool);
         this.profileRepo = new BillingProfilesRepository(pool);
     }
 
+    /**
+     * List payments visible to the caller.
+     *
+     * @returns A role-filtered list: every payment for super_admin; the
+     *          caller's own payments for drivers; the tenant's payments
+     *          for everyone else.
+     *
+     * @throws {@link ForbiddenError} When a non-super-admin, non-driver
+     *         caller has no `company_id` claim.
+     */
     async getAll(caller: JwtPayload): Promise<Payment[]> {
         if (caller.user_role === 'super_admin') return this.repo.findAll();
         if (caller.user_role === 'driver') return this.repo.findByDriverSub(caller.sub);
@@ -29,6 +78,13 @@ export class PaymentsService {
         return this.repo.findByCompanyId(caller.company_id);
     }
 
+    /**
+     * Look up a single payment by id.
+     *
+     * @throws {@link NotFoundError} When the row does not exist.
+     * @throws {@link ForbiddenError} When the caller cannot access the
+     *         target row.
+     */
     async getById(id: number, caller: JwtPayload): Promise<Payment> {
         const payment = await this.repo.findById(id);
         if (!payment) throw new NotFoundError(`Payment ${id} not found`);
@@ -36,8 +92,36 @@ export class PaymentsService {
         return payment;
     }
 
-    async create(body: CreatePaymentBody, caller: JwtPayload): Promise<Payment> {
-        // ── 1. Resolve company ────────────────────────────────────────────────
+    /**
+     * Charge a saved payment method.
+     *
+     * @returns The payment row reflecting the Stripe outcome — either
+     *          `succeeded`, `failed`, or one of the intermediate
+     *          statuses (`requires_action` for 3DS, `processing` for
+     *          async methods).
+     *
+     * @remarks
+     * The flow is documented at the top of this file. The
+     * placeholder-row pattern means a Stripe failure still leaves an
+     * inspectable row in Postgres carrying the failure code/message.
+     *
+     * **Idempotency**: a unique-violation race against the same
+     * idempotency key is resolved by re-fetching the row that won. If
+     * the recovery fetch itself comes back empty, the error is
+     * surfaced via {@link mapDbError} as a 409.
+     *
+     * @throws {@link BadRequestError} When super_admin omits
+     *         `payment_company_id`.
+     * @throws {@link NotFoundError} When the driver, billing profile,
+     *         or payment method cannot be resolved (or when an FK
+     *         violation surfaces inside the placeholder insert).
+     * @throws {@link ConflictError} When the session has already been
+     *         charged once, or when an idempotency-key race could not
+     *         be resolved.
+     * @throws {@link ForbiddenError} When the supplied payment method
+     *         does not belong to the driver being charged.
+     */
+    async create(body: CreatePayment, caller: JwtPayload): Promise<Payment> {
         let companyId: number;
         if (caller.user_role === 'super_admin') {
             if (body.payment_company_id == null) throw new BadRequestError('payment_company_id is required for super_admin');
@@ -46,12 +130,10 @@ export class PaymentsService {
             companyId = caller.company_id!;
         }
 
-        // ── 2. Deterministic idempotency key (prevents double-charges on retry) ─
         const idempotencyKey = body.payment_session_id != null
             ? `session:${body.payment_session_id}`
             : `manual:${body.payment_driver_id}:${body.payment_charger_id}:${Date.now()}`;
 
-        // ── 3. Short-circuit if this session was already charged ──────────────
         const existingByKey = await this.repo.findByIdempotencyKey(idempotencyKey);
         if (existingByKey) return existingByKey;
 
@@ -60,8 +142,9 @@ export class PaymentsService {
             if (existingBySession) throw new ConflictError(`Session ${body.payment_session_id} has already been charged`);
         }
 
-        // ── 4. Resolve billing profile and payment method ─────────────────────
-        const driverUserId = await this.resolveDriverUserId(body.payment_driver_id);
+        const driverUserId = await this.repo.findDriverUserId(body.payment_driver_id);
+        if (!driverUserId) throw new NotFoundError(`Driver ${body.payment_driver_id} not found`);
+
         const profile = await this.profileRepo.findByUserId(driverUserId);
         if (!profile) throw new NotFoundError('Driver does not have a billing profile on file');
 
@@ -69,11 +152,9 @@ export class PaymentsService {
         if (!pm) throw new NotFoundError('Payment method not found');
         if (pm.billing_profile_user_id !== driverUserId) throw new ForbiddenError('Payment method does not belong to this driver');
 
-        // ── 5. Convert to minor units (cents) ─────────────────────────────────
         const amountMinor = BigInt(Math.round(body.payment_amount * 100));
         const currency = (body.payment_currency ?? 'usd').toLowerCase();
 
-        // ── 6. Insert placeholder row ─────────────────────────────────────────
         let paymentId: number;
         try {
             paymentId = await this.repo.insertPlaceholder(
@@ -89,16 +170,19 @@ export class PaymentsService {
                 idempotencyKey
             );
         } catch (err: unknown) {
-            if (isUniqueViolation(err)) {
-                // Race: another process inserted the same idempotency key
+            if (isPgError(err) && err.code === '23505') {
                 const raced = await this.repo.findByIdempotencyKey(idempotencyKey);
                 if (raced) return raced;
             }
-            throw err;
+            log.error({ err }, 'Failed to insert payment placeholder row');
+            mapDbError(err, {
+                resource: 'Payment',
+                conflict: { unique: 'A payment with this idempotency key already exists' },
+                notFound: { foreignKey: 'Referenced driver, charger, site, profile, or method not found' },
+            });
         }
 
-        // ── 7. Confirm with Stripe (off-session) ──────────────────────────────
-        let updateFields: UpdatePaymentBody;
+        let updateFields: UpdatePayment;
         try {
             const intent = await stripe.paymentIntents.create(
                 {
@@ -149,12 +233,27 @@ export class PaymentsService {
             };
         }
 
-        // ── 8. Update placeholder with Stripe result ──────────────────────────
         const updated = await this.repo.update(paymentId, updateFields);
         return updated ?? (await this.repo.findById(paymentId))!;
     }
 
-    async update(id: number, body: UpdatePaymentBody, caller: JwtPayload): Promise<Payment> {
+    /**
+     * Apply a partial update to an existing payment row.
+     *
+     * @returns The updated row, or — when `body` has no fields — the
+     *          existing row unchanged.
+     *
+     * @remarks
+     * Most lifecycle transitions are owned by the Stripe webhook
+     * handler, not this endpoint. Manual updates here are mainly for
+     * support-driven corrections (e.g. attaching a receipt URL by
+     * hand).
+     *
+     * @throws {@link NotFoundError} When the row does not exist.
+     * @throws {@link ForbiddenError} When the caller cannot mutate the
+     *         target row.
+     */
+    async update(id: number, body: UpdatePayment, caller: JwtPayload): Promise<Payment> {
         const existing = await this.repo.findById(id);
         if (!existing) throw new NotFoundError(`Payment ${id} not found`);
         this.enforceScope(existing, caller);
@@ -166,6 +265,13 @@ export class PaymentsService {
         return updated;
     }
 
+    /**
+     * Delete a payment row.
+     *
+     * @throws {@link NotFoundError} When no row matched the supplied id.
+     * @throws {@link ForbiddenError} When the caller cannot mutate the
+     *         target row.
+     */
     async delete(id: number, caller: JwtPayload): Promise<void> {
         const existing = await this.repo.findById(id);
         if (!existing) throw new NotFoundError(`Payment ${id} not found`);
@@ -175,6 +281,15 @@ export class PaymentsService {
         if (!deleted) throw new NotFoundError(`Payment ${id} not found`);
     }
 
+    /**
+     * Tenant-scope + driver-self-access guard.
+     *
+     * @remarks
+     * `super_admin` is exempt. Drivers may only act on payments whose
+     * joined `driver_user_id` matches their `caller.sub`. Tenant admins
+     * are restricted to payments whose `payment_company_id` matches
+     * their JWT `company_id`.
+     */
     private enforceScope(target: Payment, caller: JwtPayload): void {
         if (caller.user_role === 'super_admin') return;
         if (caller.user_role === 'driver') {
@@ -183,17 +298,4 @@ export class PaymentsService {
         }
         if (target.payment_company_id !== caller.company_id) throw new ForbiddenError('Access denied to this payment');
     }
-
-    private async resolveDriverUserId(driverId: number): Promise<string> {
-        const result = await this.repo['query']<{ driver_user_id: string }>(
-            'SELECT driver_user_id FROM drivers WHERE driver_id = $1',
-            [driverId]
-        );
-        if (!result.rows[0]) throw new NotFoundError(`Driver ${driverId} not found`);
-        return result.rows[0].driver_user_id;
-    }
-}
-
-function isUniqueViolation(err: unknown): boolean {
-    return typeof err === 'object' && err !== null && (err as { code?: string }).code === '23505';
 }
