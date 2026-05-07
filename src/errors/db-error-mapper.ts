@@ -12,7 +12,7 @@
  * @packageDocumentation
  */
 
-import { ConflictError } from './http-errors.js';
+import { ConflictError, NotFoundError } from './http-errors.js';
 
 /**
  * Postgres SQLSTATE codes we explicitly translate.
@@ -64,6 +64,22 @@ export interface DbErrorContext {
         unique?: string;
         foreignKey?: string;
     };
+
+    /**
+     * Optional re-classification of a foreign-key violation as a
+     * {@link NotFoundError} rather than the default
+     * {@link ConflictError}. Use this on **insert** paths where an
+     * unknown referenced id means "the thing you pointed at doesn't
+     * exist" (404), as opposed to delete paths where an FK violation
+     * means "this row is still referenced and can't be removed" (409).
+     *
+     * When `foreignKey` is set, a `23503` error throws a
+     * {@link NotFoundError} with the supplied message; otherwise the
+     * default `ConflictError` mapping applies.
+     */
+    notFound?: {
+        foreignKey?: string;
+    };
 }
 
 /**
@@ -79,8 +95,12 @@ export interface DbErrorContext {
  * the explicitly handled SQLSTATE values, are re-thrown unchanged so
  * the global error handler still sees them and returns `500`.
  *
- * @throws {@link ConflictError} For unique-violation (`23505`) and
- *         foreign-key violation (`23503`).
+ * @throws {@link ConflictError} For unique-violation (`23505`), and
+ *         for foreign-key violation (`23503`) when
+ *         `ctx.notFound.foreignKey` is not set.
+ * @throws {@link NotFoundError} For foreign-key violation (`23503`)
+ *         when `ctx.notFound.foreignKey` is set — used on insert paths
+ *         where an unknown referenced id should surface as a 404.
  * @throws The original error for every other case.
  */
 export function mapDbError(err: unknown, ctx: DbErrorContext): never {
@@ -92,6 +112,9 @@ export function mapDbError(err: unknown, ctx: DbErrorContext): never {
                 ctx.conflict?.unique ?? `${ctx.resource} already exists`
             );
         case PG_FOREIGN_KEY_VIOLATION:
+            if (ctx.notFound?.foreignKey !== undefined) {
+                throw new NotFoundError(ctx.notFound.foreignKey);
+            }
             throw new ConflictError(
                 ctx.conflict?.foreignKey ??
                     `${ctx.resource} has dependent rows and cannot be deleted`

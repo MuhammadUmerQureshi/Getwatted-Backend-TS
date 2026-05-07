@@ -1,3 +1,40 @@
+/**
+ * Fastify JSON Schemas for the role-permissions module.
+ *
+ * @remarks
+ * Every schema in this file feeds two systems at once:
+ *
+ * 1. Fastify's request/response validation pipeline (rejects malformed
+ *    inputs before they reach the controller; coerces `params.id` to
+ *    `number`).
+ * 2. `@fastify/swagger`, which scrapes the schemas under the
+ *    `Role Permissions` tag to render the `/docs` OpenAPI page.
+ *
+ * Body and response shapes are wrapped with the project-wide
+ * {@link ../../schemas/common.schema.js | requestEnvelope} /
+ * {@link ../../schemas/common.schema.js | responseEnvelope} helpers so
+ * the `{ message?, request_info?, request_body }` and
+ * `{ message, request_id, data }` envelopes stay byte-identical across
+ * modules. **Do not** redefine the envelopes inline — divergences
+ * silently break OpenAPI doc consistency.
+ *
+ * The schemas declared here must stay in lock-step with the interfaces
+ * in {@link ./role-permissions.types.js | role-permissions.types.ts};
+ * a mismatch surfaces as a 500 from response validation rather than a
+ * compile-time error.
+ *
+ * Every endpoint declares `security: [{ bearerAuth: [] }]` because the
+ * routes mount inside the authenticated scope and demand a JWT.
+ *
+ * @packageDocumentation
+ */
+
+import { requestEnvelope, responseEnvelope } from '../../schemas/common.schema.js';
+
+/**
+ * JSON Schema for the read-side {@link RolePermission} projection.
+ * Includes the joined `user_role_name` and `permission_key` columns.
+ */
 const rolePermissionObject = {
     type: 'object',
     properties: {
@@ -9,54 +46,54 @@ const rolePermissionObject = {
     },
 };
 
-const apiResponse = (dataSchema: object) => ({
-    type: 'object',
-    properties: {
-        message: { type: 'string' },
-        request_id: { type: 'string' },
-        data: dataSchema,
-    },
-});
-
+/**
+ * Path parameter shape for `/:id` routes. Fastify coerces the captured
+ * string to an integer before the handler runs.
+ */
 const idParam = {
     type: 'object',
     required: ['id'],
     properties: { id: { type: 'integer' } },
 };
 
-const requestBody = (bodySchema: object) => ({
-    type: 'object',
-    required: ['request_body'],
-    properties: {
-        message: { type: 'string' },
-        request_info: { type: 'object' },
-        request_body: bodySchema,
-    },
-});
-
 const security = [{ bearerAuth: [] }];
 
-export const listRolePermissionsSchema = {
+/**
+ * Schema for `GET /role-permissions` — list every grant.
+ */
+export const getRolePermissionsSchema = {
     tags: ['Role Permissions'],
     security,
     response: {
-        200: apiResponse({ type: 'array', items: rolePermissionObject }),
+        200: responseEnvelope({ type: 'array', items: rolePermissionObject }),
     },
 };
 
-export const getRolePermissionByIdSchema = {
+/**
+ * Schema for `GET /role-permissions/:id` — fetch one grant by id.
+ */
+export const getRolePermissionSchema = {
     tags: ['Role Permissions'],
     security,
     params: idParam,
     response: {
-        200: apiResponse(rolePermissionObject),
+        200: responseEnvelope(rolePermissionObject),
     },
 };
 
-export const createRolePermissionSchema = {
+/**
+ * Schema for `POST /role-permissions` — create a new grant linking a
+ * user role to a permission.
+ *
+ * @remarks
+ * Both ids are required. The service maps a Postgres unique violation
+ * on the `(user_role_id, permission_id)` composite key to a 409, and a
+ * foreign-key violation (one of the ids is unknown) to a 404.
+ */
+export const postRolePermissionSchema = {
     tags: ['Role Permissions'],
     security,
-    body: requestBody({
+    body: requestEnvelope({
         type: 'object',
         required: ['user_role_id', 'permission_id'],
         properties: {
@@ -65,15 +102,18 @@ export const createRolePermissionSchema = {
         },
     }),
     response: {
-        201: apiResponse(rolePermissionObject),
+        201: responseEnvelope(rolePermissionObject),
     },
 };
 
+/**
+ * Schema for `DELETE /role-permissions/:id` — revoke a grant.
+ */
 export const deleteRolePermissionSchema = {
     tags: ['Role Permissions'],
     security,
     params: idParam,
     response: {
-        200: apiResponse({ type: 'object' }),
+        200: responseEnvelope({ type: 'object' }),
     },
 };
