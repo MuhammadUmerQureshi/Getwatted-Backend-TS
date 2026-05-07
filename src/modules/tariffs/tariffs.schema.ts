@@ -1,3 +1,36 @@
+/**
+ * JSON Schema definitions for the tariffs module.
+ *
+ * @remarks
+ * These schemas power two distinct layers at once:
+ *
+ * - **Runtime validation** — Fastify compiles them with Ajv and rejects
+ *   malformed requests before the handler runs.
+ * - **OpenAPI documentation** — `@fastify/swagger` lifts them straight
+ *   into the spec served at `/docs`.
+ *
+ * Field shapes here must stay in lock-step with the TypeScript types in
+ * {@link ../tariffs.types.js | tariffs.types.ts}; drift between the
+ * two causes silent 500s when the service returns data that fails
+ * response validation.
+ *
+ * Every schema is tagged `Tariffs` so Swagger UI groups them together,
+ * and every schema declares `bearerAuth` so the spec advertises that the
+ * endpoints require an authenticated request.
+ *
+ * @packageDocumentation
+ */
+
+import { requestEnvelope, responseEnvelope } from '../../schemas/common.schema.js';
+
+/**
+ * JSON Schema mirror of {@link Tariff}.
+ *
+ * @remarks
+ * Includes the joined display field `company_name` the repository emits
+ * alongside the raw foreign key. Numeric rate/fee columns surface as
+ * strings because Postgres `NUMERIC` is returned as text by `node-postgres`.
+ */
 const tariffObject = {
     type: 'object',
     properties: {
@@ -22,57 +55,64 @@ const tariffObject = {
     },
 };
 
-const apiResponse = (dataSchema: object) => ({
-    type: 'object',
-    properties: {
-        message: { type: 'string' },
-        request_id: { type: 'string' },
-        data: dataSchema,
-    },
-});
-
+/**
+ * Schema for the `:id` URL parameter shared by single-resource routes.
+ */
 const idParam = {
     type: 'object',
     required: ['id'],
     properties: { id: { type: 'integer' } },
 };
 
-const requestBody = (bodySchema: object) => ({
-    type: 'object',
-    required: ['request_body'],
-    properties: {
-        message: { type: 'string' },
-        request_info: { type: 'object' },
-        request_body: bodySchema,
-    },
-});
-
 const tariffTypeEnum = ['time_based', 'energy_based', 'flat', 'hybrid'];
 const tariffPerEnum = ['kwh', 'minute', 'hour', 'session'];
 
+/**
+ * Bearer-token security requirement applied to every route in the module.
+ */
 const security = [{ bearerAuth: [] }];
 
-export const listTariffsSchema = {
+/**
+ * Fastify route schema for `GET /tariffs`.
+ *
+ * @remarks
+ * No body, no params. Returns an array of {@link Tariff}; the service
+ * filters down to the caller's tenant unless they are `super_admin`.
+ */
+export const getTariffsSchema = {
     tags: ['Tariffs'],
     security,
     response: {
-        200: apiResponse({ type: 'array', items: tariffObject }),
+        200: responseEnvelope({ type: 'array', items: tariffObject }),
     },
 };
 
-export const getTariffByIdSchema = {
+/**
+ * Fastify route schema for `GET /tariffs/:id`.
+ */
+export const getTariffSchema = {
     tags: ['Tariffs'],
     security,
     params: idParam,
     response: {
-        200: apiResponse(tariffObject),
+        200: responseEnvelope(tariffObject),
     },
 };
 
-export const createTariffSchema = {
+/**
+ * Fastify route schema for `POST /tariffs`.
+ *
+ * @remarks
+ * `tariffs_company_id` is required for `super_admin` callers (who must
+ * pick the owning tenant explicitly) and ignored for everyone else (the
+ * service substitutes the caller's `company_id` claim). The schema does
+ * not enforce that distinction — the service does — so the field is
+ * declared as a plain optional integer here.
+ */
+export const postTariffSchema = {
     tags: ['Tariffs'],
     security,
-    body: requestBody({
+    body: requestEnvelope({
         type: 'object',
         required: ['tariffs_name'],
         properties: {
@@ -93,15 +133,24 @@ export const createTariffSchema = {
         },
     }),
     response: {
-        201: apiResponse(tariffObject),
+        201: responseEnvelope(tariffObject),
     },
 };
 
-export const updateTariffSchema = {
+/**
+ * Fastify route schema for `PUT /tariffs/:id`.
+ *
+ * @remarks
+ * Every field is optional — a partial update only writes the columns
+ * present in the body. `tariffs_company_id` is accepted by the schema
+ * but the service strips it for non-`super_admin` callers, since
+ * reassigning a tariff to another tenant is a privileged operation.
+ */
+export const putTariffSchema = {
     tags: ['Tariffs'],
     security,
     params: idParam,
-    body: requestBody({
+    body: requestEnvelope({
         type: 'object',
         properties: {
             tariffs_name: { type: 'string', minLength: 1 },
@@ -121,15 +170,23 @@ export const updateTariffSchema = {
         },
     }),
     response: {
-        200: apiResponse(tariffObject),
+        200: responseEnvelope(tariffObject),
     },
 };
 
+/**
+ * Fastify route schema for `DELETE /tariffs/:id`.
+ *
+ * @remarks
+ * On success returns `200` with an empty `data` object. The service
+ * rejects deletion when the tariff is referenced by an existing drivers
+ * group (Postgres foreign-key violation `23503` → `409 Conflict`).
+ */
 export const deleteTariffSchema = {
     tags: ['Tariffs'],
     security,
     params: idParam,
     response: {
-        200: apiResponse({ type: 'object' }),
+        200: responseEnvelope({ type: 'object' }),
     },
 };

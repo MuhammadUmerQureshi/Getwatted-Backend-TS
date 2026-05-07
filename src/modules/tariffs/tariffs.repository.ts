@@ -1,6 +1,26 @@
-import { BaseRepository } from '../../database/base.repository.js';
-import type { Tariff, CreateTariffBody, UpdateTariffBody } from './tariffs.types.js';
+/**
+ * Database access layer for the tariffs module.
+ *
+ * @remarks
+ * The repository is the only place in the module that issues SQL. It
+ * exposes typed CRUD operations against the `tariffs` table and hides
+ * connection-pool / parameter-binding mechanics from the service layer.
+ *
+ * The class extends {@link BaseRepository} which provides the underlying
+ * `query` helper bound to the request-scoped `pg.Pool`.
+ *
+ * @packageDocumentation
+ */
 
+import { BaseRepository } from '../../database/base.repository.js';
+import type { Tariff, CreateTariff, UpdateTariff } from './tariffs.types.js';
+
+/**
+ * Shared `SELECT` clause that joins `tariffs` against `companies` to
+ * surface the display field `company_name` alongside the raw foreign
+ * key. All read methods reuse it so the response shape is identical
+ * whether the caller asked for one row or many.
+ */
 const JOIN_QUERY = `
     SELECT
         t.tariffs_id,
@@ -25,12 +45,39 @@ const JOIN_QUERY = `
     JOIN companies c ON c.company_id = t.tariffs_company_id
 `;
 
+/**
+ * CRUD repository for the `tariffs` table.
+ *
+ * @remarks
+ * Repository methods return raw rows and never throw business-level
+ * errors; mapping not-found rows or unique-violation codes to HTTP
+ * errors is the responsibility of
+ * {@link ../tariffs.service.js | TariffsService}.
+ */
 export class TariffsRepository extends BaseRepository {
+    /**
+     * Fetch every tariff in the table, ordered by primary key.
+     *
+     * @returns All rows in the `tariffs` table with the joined
+     *          `company_name` field populated.
+     *
+     * @remarks
+     * Stable ordering by `tariffs_id` keeps list responses deterministic
+     * for clients and tests. The service layer is responsible for
+     * tenant filtering — this method intentionally returns every row.
+     */
     async findAll(): Promise<Tariff[]> {
         const result = await this.query<Tariff>(`${JOIN_QUERY} ORDER BY t.tariffs_id`);
         return result.rows;
     }
 
+    /**
+     * Fetch every tariff owned by a single company.
+     *
+     * @param companyId - Foreign key into `companies.company_id`.
+     * @returns Tariffs whose `tariffs_company_id` matches `companyId`,
+     *          ordered by primary key.
+     */
     async findByCompanyId(companyId: number): Promise<Tariff[]> {
         const result = await this.query<Tariff>(
             `${JOIN_QUERY} WHERE t.tariffs_company_id = $1 ORDER BY t.tariffs_id`,
@@ -39,6 +86,12 @@ export class TariffsRepository extends BaseRepository {
         return result.rows;
     }
 
+    /**
+     * Look up a single tariff by primary key.
+     *
+     * @param id - Surrogate `tariffs_id` to search for.
+     * @returns The matching {@link Tariff}, or `null` if no row exists.
+     */
     async findById(id: number): Promise<Tariff | null> {
         const result = await this.query<Tariff>(
             `${JOIN_QUERY} WHERE t.tariffs_id = $1`,
@@ -47,7 +100,25 @@ export class TariffsRepository extends BaseRepository {
         return result.rows[0] ?? null;
     }
 
-    async create(companyId: number, body: CreateTariffBody): Promise<Tariff> {
+    /**
+     * Insert a new row into the `tariffs` table.
+     *
+     * @param companyId - Owning tenant's `company_id`. Resolved by the
+     *                    service layer (caller's claim, or the
+     *                    `tariffs_company_id` field for `super_admin`).
+     * @param body - Validated {@link CreateTariff} payload.
+     * @returns The freshly inserted row, fetched via
+     *          {@link TariffsRepository.findById} so the joined
+     *          `company_name` is included.
+     *
+     * @remarks
+     * Optional fields default to `null` so the column constraints
+     * accept them. A duplicate `(tariffs_company_id, tariffs_name)`
+     * pair raises a Postgres unique violation (`SQLSTATE 23505`); a
+     * non-existent `companyId` raises a foreign-key violation
+     * (`SQLSTATE 23503`). The service maps both to {@link ConflictError}.
+     */
+    async create(companyId: number, body: CreateTariff): Promise<Tariff> {
         const result = await this.query<{ tariffs_id: number }>(
             `INSERT INTO tariffs (
                 tariffs_company_id, tariffs_name, tariffs_enabled,
@@ -78,7 +149,28 @@ export class TariffsRepository extends BaseRepository {
         return this.findById(result.rows[0].tariffs_id) as Promise<Tariff>;
     }
 
-    async update(id: number, fields: UpdateTariffBody): Promise<Tariff | null> {
+    /**
+     * Apply a partial update to a tariff row.
+     *
+     * @param id - Surrogate `tariffs_id` of the row to update.
+     * @param fields - Subset of {@link UpdateTariff} fields to write.
+     *                 Keys that are `undefined` are skipped, so callers
+     *                 can pass through a request body verbatim without
+     *                 stripping absent fields first.
+     * @returns The updated row (refetched via the JOIN query), or
+     *          `null` if no row matched the supplied id.
+     *
+     * @remarks
+     * The SQL is constructed dynamically so only the supplied columns
+     * appear in the `SET` clause, avoiding overwrites with stale data.
+     * `updated_at` is always refreshed to `NOW()`. Parameter binding is
+     * still index-based ($1, $2, ...) so the query is safe from SQL
+     * injection despite the dynamic concatenation.
+     *
+     * The post-update `findById` is used (rather than `RETURNING *`) so
+     * the joined `company_name` is included in the response shape.
+     */
+    async update(id: number, fields: UpdateTariff): Promise<Tariff | null> {
         const setClauses: string[] = [];
         const values: unknown[] = [];
         let idx = 1;
@@ -108,6 +200,17 @@ export class TariffsRepository extends BaseRepository {
         return this.findById(id);
     }
 
+    /**
+     * Delete a tariff row by primary key.
+     *
+     * @param id - Surrogate `tariffs_id` of the row to delete.
+     * @returns `true` if a row was removed, `false` if no row matched.
+     *
+     * @remarks
+     * Tariffs referenced by a drivers group cannot be deleted; the
+     * database raises a foreign-key violation (`SQLSTATE 23503`) which
+     * the service maps to a {@link ConflictError}.
+     */
     async delete(id: number): Promise<boolean> {
         const result = await this.query(
             'DELETE FROM tariffs WHERE tariffs_id = $1',
