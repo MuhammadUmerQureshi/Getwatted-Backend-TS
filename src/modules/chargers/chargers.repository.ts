@@ -1,5 +1,25 @@
+/**
+ * Database access layer for the chargers module.
+ *
+ * @remarks
+ * The repository is the only place in the module that issues SQL.
+ * Composite-key methods (`findById`, `update`, `delete`) take the
+ * `(site, charger, company)` triple explicitly because there is no
+ * single surrogate id; super-admin callers without an implicit
+ * tenant use {@link ChargersRepository.findByIdNoCompany} for reads.
+ *
+ * Every read goes through {@link JOIN_QUERY} so the caller transparently
+ * receives the joined `company_name` and `site_name` display fields
+ * without re-issuing follow-up queries.
+ *
+ * The class extends {@link BaseRepository} which provides the underlying
+ * `query` helper bound to the request-scoped `pg.Pool`.
+ *
+ * @packageDocumentation
+ */
+
 import { BaseRepository } from '../../database/base.repository.js';
-import type { Charger, CreateChargerBody, UpdateChargerBody } from './chargers.types.js';
+import type { Charger, CreateCharger, UpdateCharger } from './chargers.types.js';
 
 const JOIN_QUERY = `
     SELECT
@@ -66,7 +86,28 @@ export class ChargersRepository extends BaseRepository {
         return result.rows[0] ?? null;
     }
 
-    async create(companyId: number, body: CreateChargerBody): Promise<Charger> {
+    /**
+     * Insert a new charger row.
+     *
+     * @param companyId - Effective `charger_company_id`. Resolved by
+     *                    the service from the caller's role and JWT
+     *                    claim, so the value here is always the
+     *                    intended tenant — body-supplied values are
+     *                    not trusted.
+     * @param body - Validated {@link CreateCharger} payload.
+     * @returns The freshly inserted row, refetched through
+     *          {@link JOIN_QUERY} so the joined display fields are
+     *          populated.
+     *
+     * @remarks
+     * Optional fields default to `null` (or `true` for the boolean
+     * availability flags) so the column constraints accept them.
+     * A duplicate composite key raises a Postgres unique violation
+     * (`SQLSTATE 23505`); a missing referenced site or company
+     * raises a foreign-key violation (`SQLSTATE 23503`). The service
+     * layer translates both via {@link mapDbError}.
+     */
+    async create(companyId: number, body: CreateCharger): Promise<Charger> {
         await this.query(
             `INSERT INTO chargers (
                 charger_id, charger_company_id, charger_site_id, charger_name,
@@ -108,7 +149,24 @@ export class ChargersRepository extends BaseRepository {
         return this.findById(body.charger_site_id, body.charger_id, companyId) as Promise<Charger>;
     }
 
-    async update(siteId: number, chargerId: number, companyId: number, fields: UpdateChargerBody): Promise<Charger | null> {
+    /**
+     * Apply a partial update to a charger row.
+     *
+     * @param siteId - `charger_site_id` portion of the composite key.
+     * @param chargerId - `charger_id` portion of the composite key.
+     * @param companyId - `charger_company_id` portion of the composite key.
+     * @param fields - Subset of {@link UpdateCharger} fields to write.
+     * @returns The updated row refetched through {@link JOIN_QUERY},
+     *          or `null` if no row matched.
+     *
+     * @remarks
+     * The SQL is constructed dynamically so only the supplied columns
+     * appear in the `SET` clause, avoiding overwrites with stale
+     * data. `updated_at` is always refreshed to `NOW()`. Parameter
+     * binding is index-based so the dynamic SET clause is safe from
+     * SQL injection.
+     */
+    async update(siteId: number, chargerId: number, companyId: number, fields: UpdateCharger): Promise<Charger | null> {
         const setClauses: string[] = [];
         const values: unknown[] = [];
         let idx = 1;
@@ -157,6 +215,20 @@ export class ChargersRepository extends BaseRepository {
         return this.findById(siteId, chargerId, companyId);
     }
 
+    /**
+     * Look up a single charger without a tenant filter.
+     *
+     * @param siteId - `charger_site_id` portion of the composite key.
+     * @param chargerId - `charger_id` portion of the composite key.
+     * @returns The matching {@link Charger}, or `null` if no row exists.
+     *
+     * @remarks
+     * Used by super-admin reads, where there is no implicit tenant
+     * to filter by. `LIMIT 1` guards against the (theoretical) case
+     * where `(site, charger)` is not unique across tenants, even
+     * though the underlying composite primary key includes the
+     * tenant.
+     */
     async findByIdNoCompany(siteId: number, chargerId: number): Promise<Charger | null> {
         const result = await this.query<Charger>(
             `${JOIN_QUERY} WHERE ch.charger_id = $1 AND ch.charger_site_id = $2 LIMIT 1`,
@@ -165,6 +237,20 @@ export class ChargersRepository extends BaseRepository {
         return result.rows[0] ?? null;
     }
 
+    /**
+     * Delete a charger row by its composite key.
+     *
+     * @param siteId - `charger_site_id` portion of the composite key.
+     * @param chargerId - `charger_id` portion of the composite key.
+     * @param companyId - `charger_company_id` portion of the composite key.
+     * @returns `true` if a row was removed, `false` if no row matched.
+     *
+     * @remarks
+     * Connectors and charging sessions reference `chargers` via
+     * foreign key, so a delete on a charger with dependent rows
+     * raises a Postgres `23503` which the service maps to a
+     * {@link ConflictError}.
+     */
     async delete(siteId: number, chargerId: number, companyId: number): Promise<boolean> {
         const result = await this.query(
             'DELETE FROM chargers WHERE charger_id = $1 AND charger_company_id = $2 AND charger_site_id = $3',

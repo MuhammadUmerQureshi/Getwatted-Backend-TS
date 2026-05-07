@@ -1,4 +1,41 @@
-const chargerObject = {
+/**
+ * JSON Schema definitions for the chargers module.
+ *
+ * @remarks
+ * These schemas power two distinct layers at once:
+ *
+ * - **Runtime validation** — Fastify compiles them with Ajv and rejects
+ *   malformed requests before the handler runs.
+ * - **OpenAPI documentation** — `@fastify/swagger` lifts them straight
+ *   into the spec served at `/docs`.
+ *
+ * Field shapes here must stay in lock-step with the TypeScript types in
+ * {@link ../chargers.types.js | chargers.types.ts}; drift between the
+ * two causes silent 500s when the service returns data that fails
+ * response validation.
+ *
+ * Single-resource routes use a composite `:site_id/:charger_id` URL
+ * because the chargers table has a composite primary key. The
+ * `compositeParams` helper coerces both URL segments to integers
+ * before the handler runs.
+ *
+ * Every schema is tagged `Chargers` so Swagger UI groups them
+ * together, and every schema declares `bearerAuth` so the spec
+ * advertises that the endpoints require an authenticated request.
+ *
+ * @packageDocumentation
+ */
+
+import { responseEnvelope, requestEnvelope } from '../../schemas/common.schema.js';
+
+/**
+ * JSON Schema mirror of {@link Charger}.
+ *
+ * @remarks
+ * Day-of-week schedule fields and live-state fields are nullable
+ * because the corresponding columns are nullable.
+ */
+const chargerSchema = {
     type: 'object',
     properties: {
         charger_id: { type: 'integer' },
@@ -47,16 +84,15 @@ const chargerObject = {
     },
 };
 
-const apiResponse = (dataSchema: object) => ({
-    type: 'object',
-    properties: {
-        message: { type: 'string' },
-        request_id: { type: 'string' },
-        data: dataSchema,
-    },
-});
-
-const compositeParams = {
+/**
+ * Composite URL params shared by single-resource routes.
+ *
+ * @remarks
+ * Both `site_id` and `charger_id` are coerced to integers by Fastify
+ * before the handler sees them, so handlers can rely on them being
+ * `number`.
+ */
+const chargerCompositeParamSchema = {
     type: 'object',
     required: ['site_id', 'charger_id'],
     properties: {
@@ -65,39 +101,48 @@ const compositeParams = {
     },
 };
 
-const requestBody = (bodySchema: object) => ({
-    type: 'object',
-    required: ['request_body'],
-    properties: {
-        message: { type: 'string' },
-        request_info: { type: 'object' },
-        request_body: bodySchema,
-    },
-});
-
+/**
+ * Bearer-token security requirement applied to every route in the module.
+ */
 const security = [{ bearerAuth: [] }];
 
-export const listChargersSchema = {
+/**
+ * Fastify route schema for `GET /chargers`.
+ */
+export const getChargersSchema = {
     tags: ['Chargers'],
     security,
     response: {
-        200: apiResponse({ type: 'array', items: chargerObject }),
+        200: responseEnvelope({ type: 'array', items: chargerSchema }),
     },
 };
 
-export const getChargerByIdSchema = {
+/**
+ * Fastify route schema for `GET /chargers/:site_id/:charger_id`.
+ */
+export const getChargerSchema = {
     tags: ['Chargers'],
     security,
-    params: compositeParams,
+    params: chargerCompositeParamSchema,
     response: {
-        200: apiResponse(chargerObject),
+        200: responseEnvelope(chargerSchema),
     },
 };
 
-export const createChargerSchema = {
+/**
+ * Fastify route schema for `POST /chargers`.
+ *
+ * @remarks
+ * `charger_id`, `charger_site_id`, and `charger_name` are required;
+ * `charger_company_id` is super-admin-only. The composite-key
+ * uniqueness invariant on
+ * `(charger_id, charger_company_id, charger_site_id)` is enforced by
+ * the database.
+ */
+export const postChargerSchema = {
     tags: ['Chargers'],
     security,
-    body: requestBody({
+    body: requestEnvelope({
         type: 'object',
         required: ['charger_id', 'charger_site_id', 'charger_name'],
         properties: {
@@ -132,15 +177,24 @@ export const createChargerSchema = {
         },
     }),
     response: {
-        201: apiResponse(chargerObject),
+        201: responseEnvelope(chargerSchema),
     },
 };
 
-export const updateChargerSchema = {
+/**
+ * Fastify route schema for `PUT /chargers/:site_id/:charger_id`.
+ *
+ * @remarks
+ * Composite-key fields (`charger_id`, `charger_site_id`) are not
+ * accepted in the body — the URL is authoritative. Live-state fields
+ * (`charger_is_online`, `charger_last_*`) are also omitted because
+ * they are written exclusively by the OCPP-J gateway.
+ */
+export const putChargerSchema = {
     tags: ['Chargers'],
     security,
-    params: compositeParams,
-    body: requestBody({
+    params: chargerCompositeParamSchema,
+    body: requestEnvelope({
         type: 'object',
         properties: {
             charger_name: { type: 'string' },
@@ -172,15 +226,23 @@ export const updateChargerSchema = {
         },
     }),
     response: {
-        200: apiResponse(chargerObject),
+        200: responseEnvelope(chargerSchema),
     },
 };
 
+/**
+ * Fastify route schema for `DELETE /chargers/:site_id/:charger_id`.
+ *
+ * @remarks
+ * The service rejects deletes for chargers with dependent rows (e.g.
+ * connectors, charging sessions) by mapping the Postgres foreign-key
+ * violation to a `409 Conflict`.
+ */
 export const deleteChargerSchema = {
     tags: ['Chargers'],
     security,
-    params: compositeParams,
+    params: chargerCompositeParamSchema,
     response: {
-        200: apiResponse({ type: 'object' }),
+        200: responseEnvelope({ type: 'object' }),
     },
 };
